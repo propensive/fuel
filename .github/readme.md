@@ -334,6 +334,21 @@ A presentation may name a script of its own in the same way, with `script`: a Ja
 file, run by the page after Pyrocosm's own script, for what a stylesheet cannot do, such as a
 backdrop which moves.
 
+### A video on a slide
+
+A slide may show a video, with `video` and the path of its file, relative to the
+presentation's:
+
+```
+slide
+  video  logo.webm
+```
+
+It is shown in the middle of the slide, as large as the slide allows, and played once, without
+sound, from its start each time the slide is shown; it is left on its last frame. A video with
+an alpha channel, as a WebM may have, shows the presentation's background through it. A video
+which cannot be read fails the presentation, at the line of its slide.
+
 ### Typed changes
 
 A step of an animation moves the tokens which stay to their new places, and fades the others in

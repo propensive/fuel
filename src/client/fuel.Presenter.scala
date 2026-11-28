@@ -108,9 +108,12 @@ object Presenter:
             if readText(sibling(path, script.file)).present then Nil
             else List(Presentation.unscripted(path, script))
 
+          val unseen: List[Block] = Presentation.videos(presentation).bind: (file: Text, line: Int) =>
+            if onDisk(sibling(path, file)) then Nil else List(Presentation.unseen(path, line, file))
+
           (transcript(path, presentation, said): @unchecked) match
-            case _ if !unstyled.nil || !unscripted.nil =>
-              print(problems + unstyled + unscripted)
+            case _ if !unstyled.nil || !unscripted.nil || !unseen.nil =>
+              print(problems + unstyled + unscripted + unseen)
               Problem.Unreadable
 
             case unread: Block =>
@@ -318,15 +321,55 @@ object Presenter:
         case _ =>
           Unset
 
+  // The videos the presentation at `path` shows: the path its page asks for each by, with the
+  // file it is.
+  def media(path: Text): List[(Text, Text)] =
+    readText(path).lay(Nil): (text: Text) =>
+      Presentation.read(path, text) match
+        case (presentation: Presentation, _) =>
+          Presentation.videos(presentation).map: (file: Text, _: Int) =>
+            (t"/${Presentation.address(presentation, file)}", sibling(path, file))
+
+        case _ =>
+          Nil
+
+  // The media type of a video, by its file's name.
+  def mediaType(file: Text): Text =
+    if file.ends(t".webm") then t"video/webm"
+    else if file.ends(t".mp4") || file.ends(t".m4v") then t"video/mp4"
+    else if file.ends(t".mov") then t"video/quicktime"
+    else if file.ends(t".ogv") then t"video/ogg"
+    else t"application/octet-stream"
+
+  // A request for one of the videos, answered with its file as it then is; any other is not
+  // the presentation's to answer.
+  def served(media: List[(Text, Text)], target: Text): Optional[Http.Response] =
+    import dysasymptotics.linearAccess
+    val asked: Text = target.cut(t"?").head
+
+    media.filter(_(0) == asked).at(Prim).let: (_: Text, file: Text) =>
+      safely(file.as[Path on Linux]).let(pyrocosm.Filing.data(_)).let: (data: Data) =>
+        Http.Ok
+          ( List(Http.Header(t"content-type", mediaType(file)), Http.Header(t"cache-control", t"no-cache")),
+            Http.Body.Fixed(data) )
+
   // A frontend serving the interface on the port, which `run` serves until `stop`, its pages
   // linking the presentation's own stylesheet after Pyrocosm's, and running its own script
-  // after Pyrocosm's, where it has them. Vouched pure, as the dashboard's is: it outlives the
-  // invocation which starts it.
-  def frontend(port: Int, styles: Optional[Text] = Unset, scripts: Optional[Text] = Unset)
+  // after Pyrocosm's, where it has them, and its videos served at the paths its pages ask for
+  // them by. Vouched pure, as the dashboard's is: it outlives the invocation which starts it.
+  def frontend
+    ( port:    Int,
+      styles:  Optional[Text]     = Unset,
+      scripts: Optional[Text]     = Unset,
+      media:   List[(Text, Text)] = Nil )
     ( using Monitor, Probate )
   :   pyrocosm.WebFrontend =
 
     import webserverErrorPages.minimalErrorPage
 
     scala.caps.unsafe.unsafeAssumePure:
-      pyrocosm.WebFrontend(port, styles = styles, scripts = scripts)
+      pyrocosm.WebFrontend
+        ( port,
+          fallback = (request: Http.Request) => served(media, request.target),
+          styles   = styles,
+          scripts  = scripts )

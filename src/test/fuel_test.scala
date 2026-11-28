@@ -1431,6 +1431,16 @@ item []:
 
       . assert(_ == ((t"talk.js", 2), 0))
 
+      test(m"a slide's video is a part of it, found by the page at a path of its own"):
+        val text: Text = t"slide\n  video  ../logo.webm\nslide\n  video  ../logo.webm\nslide\n  video  logo.webm\n"
+
+        read(text).let: (presentation: Presentation, problems: List[Block]) =>
+          ( Presentation.videos(presentation), problems.size,
+            Presentation.address(presentation, t"../logo.webm"),
+            Presentation.address(presentation, t"logo.webm") )
+
+      . assert(_ == ((List((t"../logo.webm", 1), (t"logo.webm", 5)), 0, t"media/0/logo.webm", t"media/1/logo.webm")))
+
       test(m"a frame which is typed is arrived at by an edit, and the others by a morph"):
         def frame(body: Text, flag: Text): Text = t"    frame\n$flag      code\n          $body\n"
 

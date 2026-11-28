@@ -98,6 +98,10 @@ object Presentation:
   enum Part:
     case Prose(markdown: Text)
 
+    // A video: its file, as it is written — relative to the presentation's — shown in the
+    // middle of its slide and played, without sound, from its start when the slide is shown.
+    case Video(file: Text)
+
     case Code
       ( language: Text,
         code:     Text,
@@ -140,8 +144,8 @@ object Presentation:
   // slide (3); an id which two states have, or a state which has two (4); a cue which names no
   // state (5); a state with an id which the transcript does not cue (6); a state cued twice,
   // or out of its order (7); a cue which is not in what is said (8); a transcript which
-  // cannot be read (9); a stylesheet which cannot be read (10); and a script which cannot be
-  // read (11).
+  // cannot be read (9); a stylesheet which cannot be read (10); a script which cannot be
+  // read (11); and a video which cannot be read (12).
   private def bolt(variant: Int): fulminate.Bolt =
     FuelBolts(FuelBolts.core, FuelBolts.presentation, variant)
 
@@ -272,6 +276,7 @@ object Presentation:
       child.keyword match
         case t"markdown" => List(Part.Prose(source(child).or(words(child).join(t" "))))
         case t"syntax"   => code(child, node, line)
+        case t"video"    => List(Part.Video(words(child).join(t" ")))
         case _           => Nil
 
     // A slide, its compound giving the order of its parts and `node` the TEL of each `syntax`,
@@ -347,6 +352,9 @@ object Presentation:
 
       case code: Part.Code =>
         scala.embedWith(info(code.language), code.preamble, code.code, line)
+
+      case Part.Video(file) =>
+        List(Block.Video(address(presentation, file), name(file)))
 
     def leaf(slide: Slide): Block.Leaf =
       Block.Leaf(unnumbered(slide.parts.bind(blocks(_, slide.line))))
@@ -433,6 +441,9 @@ object Presentation:
     case code: Part.Code =>
       framed(code.preamble, code.code)
 
+    case Part.Video(_) =>
+      Nil
+
     case Part.Prose(markdown) =>
       Blocks.fences(Parser.parse(markdown)).bind: (fence: Blocks.Fence) =>
         if !fence.info.has(t"fuel") then Nil else
@@ -467,6 +478,36 @@ object Presentation:
   // That the script a presentation, at `path`, names could not be read.
   def unscripted(path: Text, script: Script): Block =
     failure(path, script.line, t"The script `${script.file}` could not be read.", 11)
+
+  // That a video which a slide of a presentation, at `path`, shows could not be read.
+  def unseen(path: Text, line: Int, file: Text): Block =
+    failure(path, line, t"The video `$file` could not be read.", 12)
+
+  // The videos a presentation shows: each file once, as it is written, with the line of the
+  // first slide which shows it.
+  def videos(presentation: Presentation): List[(Text, Int)] =
+    val all: List[(Text, Int)] = presentation.slides.bind: (slide: Slide) =>
+      slide.parts.bind:
+        case Part.Video(file) => List((file, slide.line))
+        case _                => Nil
+
+    all.indexed.bind: (video: (Text, Int), index: Ordinal) =>
+      if all.keep(index.n0).filter(_(0) == video(0)).nil then List(video) else Nil
+
+  // A file's name, without the directories it is in.
+  private def name(file: Text): Text = file.cut(t"/").reverse.head.or(file)
+
+  // Where the page of a presentation finds a video it shows: relative to the page, a path
+  // which the presentation's frontend answers with the file. Two files of one name in
+  // different directories have different addresses, by their order.
+  def address(presentation: Presentation, file: Text): Text =
+    val index: Int =
+      videos(presentation).indexed.bind: (video: (Text, Int), index: Ordinal) =>
+        if video(0) == file then List(index.n0) else Nil
+
+      . head.or(0)
+
+    t"media/${index.show}/${name(file)}"
 
   // That the transcript a presentation is given could not be read.
   def unread(file: Text): Block =

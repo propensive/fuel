@@ -103,9 +103,12 @@ record Slide
 
 select Part
   description
-      A slide's parts, in any order: Markdown, or code in a language.
+      A slide's parts, in any order: Markdown, code in a language, or a video, named by its
+      file's path, relative to the presentation's, which is played without sound from its
+      start when the slide is shown.
   variant markdown String
   variant syntax Code
+  variant video String
 
 document
   field title String optional
