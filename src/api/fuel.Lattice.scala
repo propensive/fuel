@@ -307,6 +307,57 @@ final class Lattice private
     else if id == nullId then List(nullId)
     else id :: subs.readUnchecked(id).to[List]
 
+  // The same, each given to an action, with no list made of them: what a search walks.
+  def eachBeneath(id: Int)(action: Int => Unit): Unit =
+    def every(admits: Int => Boolean): Unit =
+      def recur(i: Int): Unit = if i < size then
+        if admits(i) then action(i)
+        recur(i + 1)
+
+      recur(0)
+
+    if isTop(id) then every { i => i != nothingId && i != nullId }
+    else if isRefTop(id) then every(isReferable(_))
+    else if isValTop(id) then
+      every(isValue(_))
+      action(anyValId)
+    else if id == nothingId || id == nullId then action(id)
+    else
+      action(id)
+      row(subs.readUnchecked(id), action)
+
+  def eachAbove(id: Int)(action: Int => Unit): Unit =
+    def every(admits: Int => Boolean): Unit =
+      def recur(i: Int): Unit = if i < size then
+        if admits(i) then action(i)
+        recur(i + 1)
+
+      recur(0)
+
+    if isTop(id) then
+      action(anyId)
+      action(matchableId)
+    else if id == nothingId then every(_ => true)
+    else if id == nullId then every { i => isReferable(i) || isTop(i) || i == nullId }
+    else
+      action(id)
+      row(supers.readUnchecked(id), action)
+
+      if !isValTop(id) then
+        if isValue(id) then action(anyValId) else
+          action(anyRefId)
+          action(objectId)
+
+      action(anyId)
+      action(matchableId)
+
+  private def row(ids: Array[Int], action: Int => Unit): Unit =
+    def recur(at: Int): Unit = if at < ids.length then
+      action(ids.readUnchecked(at))
+      recur(at + 1)
+
+    recur(0)
+
   // Every type above a type, itself included, the universal ones among them.
   def above(id: Int): List[Int] =
     if isTop(id) then List(anyId, matchableId)
