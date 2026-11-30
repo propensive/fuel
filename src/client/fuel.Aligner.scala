@@ -183,7 +183,7 @@ object Aligner:
   // A gap in Soundness: guillotine reads a process's output and its errors apart, and has no
   // way to read them interleaved (soundness#2503), so the JDK's `ProcessBuilder` is used here,
   // and here alone. A process which cannot be started has no output, and a status of -1.
-  private def run(arguments: List[Text], home: Home)(using Environment): (Int, Text) =
+  private[fuel] def run(arguments: List[Text], home: Home)(using Environment): (Int, Text) =
     val home0: Optional[Text] = summon[Environment].variable(t"HOME")
 
     safely:

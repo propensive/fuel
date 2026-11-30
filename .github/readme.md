@@ -24,6 +24,7 @@ fuel present doc/slides.tel  # a presentation's slides in a browser until Ctrl+C
 fuel present doc/slides.tel --autoplay  # the same, played by itself to a schedule
 fuel present doc/slides.tel --transcript doc/slides.md --align talk.wav  # the same, timed to a recording of the transcript
 fuel present talk.tel --transcript talk.fr.md --align talk.fr.wav --language fr  # a recording in French
+fuel record doc/slides.tel --transcript doc/slides.md --align talk.wav  # a video of it, slides.webm, with the recording as its sound
 fuel transcript doc/slides.tel doc/slides.md  # a transcript of the presentation, checked against its slides
 fuel sync github propensive/fuel  # attach a repository's issues to the API pages, and fetch them
 fuel sync          # fetch every attached tracker's issues again
@@ -38,8 +39,9 @@ reported on the standard error, where it was thrown, and the command exits with 
 from a compile's own failures (status 4), from a tracker whose issues could not be fetched
 (status 7), from a presentation whose transcript and alignment do not correspond (status 8),
 from an aligner that could not be installed or run (status 9), from a presentation whose
-transcript does not cue its states, each once and in order (status 10), and from a command line
-it did not understand (status 2).
+transcript does not cue its states, each once and in order (status 10), from a presentation
+which could not be recorded (status 11), and from a command line it did not understand
+(status 2).
 
 Every error, diagnostic and failure fuel reports is named by a bolt code, the scheme of all of
 Propensive's projects: `↯/f.25` to `↯/f.28` are fuel's (its core, API, client and launcher), as
@@ -312,6 +314,34 @@ micromamba`, `micromamba create -p ~/.cache/fuel/mfa/env -c conda-forge
 one take, as WAV or FLAC for choice (MFA's own sox and ffmpeg convert the other formats); a
 whole talk is aligned as one utterance, which MFA manages but is its weakest case, so if it
 finds no alignment fuel tries once more with wider beams.
+
+### Recording
+
+`fuel record <file> --transcript talk.md --align talk.wav` makes a video of the presentation:
+the deck played to the recording's times, as `fuel present` plays it, with the recording as its
+sound, written beside the presentation as `<name>.webm` (VP9 and Opus), or to the file `--video`
+names. It is 1920×1080 at 60 frames a second unless `--size 1280x720` or `--rate 30` say
+otherwise, and in the deck's light colours unless `--mode dark`; it lasts as long as the
+recording. `--align` must be given a recording here, not an alignment already made, since it is
+what is heard; the alignment is made, and kept, as it is for `fuel present`.
+
+The video is not filmed as the deck plays. fuel opens the deck in a browser with no window —
+Chrome's headless shell — and owns the page's clock: time stands still while a frame is taken,
+and is then moved on by exactly a frame, with every timer, animation frame, transition and
+animation of the page following it. So each frame is drawn in full at its own instant, a step
+lands on the frame of its cue however slow the machine, and the same presentation and
+recording make the same frames each time. A frame through which nothing can have changed is not
+taken again, so a talk is recorded faster than it is given where its slides are still, and
+slower through an animation; the encoding, as VP9, is the rest of the time.
+
+The browser is fetched the first time a presentation is recorded, into
+`$XDG_CACHE_HOME/fuel/chrome` (`~/.cache/fuel/chrome`, about 100 MB): the headless shell of a
+pinned [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) release, for
+macOS or Linux, so that the same browser draws every recording. The `recordBrowser` setting
+names another Chrome or Chromium to use instead. The frames are encoded by the ffmpeg of the
+aligner's environment, which is installed there if it has none. A presentation which cannot be
+recorded — the browser or the encoder cannot be installed or fails, or the recording's length
+cannot be read — says why, after its code (`↯/f.27.9`), and exits with status 11.
 
 ### The transcript
 
