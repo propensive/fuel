@@ -157,7 +157,8 @@ object Server:
     // a virtual thread, which belongs to no invocation and does not keep the daemon alive: the
     // navigation of every API, which every page is shown beside, first; then the search index,
     // rather than at the first keystroke; then, for each language, what its pages are
-    // rendered from, and its search. A reader who asks for one meanwhile waits for it here.
+    // rendered from; and the search of every format's API, in every language, since a search
+    // asks them all. A reader who asks for one meanwhile waits for it here.
     val read: List[Apis] = readings.values.to[List].map(_.apis)
 
     VirtualSupervisor.fork(() => Unset):
@@ -171,7 +172,7 @@ object Server:
         api.exporters
         api.unimported
 
-      read.each(_.primary.search)
+      all.each(_.search)
 
     ()
 
