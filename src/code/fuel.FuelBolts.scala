@@ -78,9 +78,9 @@ object FuelBolts:
 
   // The client's, each printed after its code's label or a diagnostic of it: a presentation's
   // alignment; the configuration's sections; a failure of the daemon itself; a command line
-  // which was not understood; a tracker; a configured path which does not exist; and the
-  // compiler, which failed rather than reporting. The second was `fuel translate`'s, and is
-  // no longer raised.
+  // which was not understood; a tracker; a configured path which does not exist; the
+  // compiler, which failed rather than reporting; and a presentation's recording. The second
+  // was `fuel translate`'s, and is no longer raised.
   final val alignment   = 1
   final val sections    = 3
   final val daemon      = 4
@@ -88,3 +88,4 @@ object FuelBolts:
   final val tracker     = 6
   final val missing     = 7
   final val compiler    = 8
+  final val recording   = 9

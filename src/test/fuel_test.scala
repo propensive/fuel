@@ -1257,6 +1257,98 @@ item []:
                       List(t"mfa", t"align"), List(t"/p/corpus", t"english_mfa", t"english_mfa", t"/p/out"), false, true,
                       t"/c/fuel/mfa/root" ))
 
+      test(m"the browser's archive is named from the JVM's platform, and unknown ones are not"):
+        ( Browser.platform(t"Mac OS X", t"aarch64"), Browser.platform(t"Mac OS X", t"x86_64"),
+          Browser.platform(t"Linux", t"amd64"), Browser.platform(t"Linux", t"aarch64"),
+          Browser.platform(t"Windows 11", t"amd64"), Browser.platform(t"Linux", t"riscv64"),
+          Browser.archiveUrl(t"linux64").ends(t"/${Browser.version}/linux64/chrome-headless-shell-linux64.zip") )
+
+      . assert(_ == (t"mac-arm64", t"mac-x64", t"linux64", t"linux-arm64", Unset, Unset, true))
+
+      test(m"the browser is started with a profile and a size, listening for DevTools on a port of its own"):
+        val command: List[Text] = Browser.launchCommand(t"/c/chrome/shell", t"/tmp/profile", 1280, 720)
+
+        ( command.head, command.has(t"--remote-debugging-port=0"), command.has(t"--user-data-dir=/tmp/profile"),
+          command.has(t"--window-size=1280,720"), command.has(t"--force-device-scale-factor=1"),
+          Browser.Home(t"/c/chrome").binary == t"/c/chrome/${Browser.version}/chrome-headless-shell" )
+
+      . assert(_ == (t"/c/chrome/shell", true, true, true, true, true))
+
+      test(m"the browser's address is read from the line which says it, and from no other"):
+        ( Browser.address(t"DevTools listening on ws://127.0.0.1:9222/devtools/browser/abc"),
+          Browser.address(t"[1130/220000.0:ERROR:x.cc] DevTools listening on nothing") )
+
+      . assert(_ == (t"ws://127.0.0.1:9222/devtools/browser/abc", Unset))
+
+      test(m"a DevTools message quotes its strings, and an answer's fields and value are read from it"):
+        val answer: Text = t"""{"id":7,"result":{"result":{"type":"string","value":"a \\"b\\""}}}"""
+        val thrown: Text = t"""{"id":8,"result":{"result":{"type":"object"},"exceptionDetails":{"text":"no"}}}"""
+
+        ( Browser.Session.quoted(t"a \"b\"\n\\c\u0001"),
+          Browser.Session.field(t"""{"id":3,"result":{"data":"iVBORw0KGgo="}}""", t"data"),
+          Browser.Session.field(t"""{"id":3,"result":{}}""", t"data"),
+          Browser.Session.value(answer), Browser.Session.value(thrown),
+          Browser.Session.value(t"""{"id":9,"result":{"result":{"type":"number","value":4}}}""") )
+
+      . assert(_ == (t""""a \\"b\\"\\n\\\\c\\u0001"""", t"iVBORw0KGgo=", Unset, t"a \"b\"", Unset, Unset))
+
+      test(m"an archive's files are unpacked without its own directory, and none which would climb out"):
+        val bytes = java.io.ByteArrayOutputStream()
+        val zip = java.util.zip.ZipOutputStream(bytes)
+
+        def put(name: String, content: String): Unit =
+          zip.putNextEntry(java.util.zip.ZipEntry(name))
+          zip.write(content.getBytes("UTF-8"))
+          zip.closeEntry()
+
+        zip.putNextEntry(java.util.zip.ZipEntry("shell-linux64/"))
+        zip.closeEntry()
+        put("shell-linux64/chrome-headless-shell", "binary")
+        put("shell-linux64/locales/en.pak", "pak")
+        put("shell-linux64/../../escape", "no")
+        zip.close()
+
+        Browser.entries(bytes.toByteArray.nn.asInstanceOf[Data]).map: (name: Text, data: Data) =>
+          (name, data.length)
+
+      . assert(_ == List((t"chrome-headless-shell", 6), (t"locales/en.pak", 3)))
+
+      test(m"a video's size is two even numbers, and its frames last as long as its sound"):
+        ( Recorder.size(t"1920x1080"), Recorder.size(t"1280X720"), Recorder.size(t"1921x1080"),
+          Recorder.size(t"wide"), Recorder.size(t"8x8"),
+          Recorder.frames(14.387, 60), Recorder.frames(2.0, 30), Recorder.frames(0.0, 60),
+          Recorder.time(90, 60), Recorder.time(1, 30) < 33.34 )
+
+      . assert(_ == ( Recorder.Size(1920, 1080), Recorder.Size(1280, 720), Unset, Unset, Unset, 864, 60, 1,
+                      1500.0, true ))
+
+      test(m"a presentation's video is named beside it, unless it is said where"):
+        ( Recorder.named(t"/talks/2026/fuel.tel"), Recorder.named(t"/talks/slides"),
+          Recorder.named(t"/talks/a.b.tel") )
+
+      . assert(_ == (t"/talks/2026/fuel.webm", t"/talks/slides.webm", t"/talks/a.b.webm"))
+
+      test(m"the encoder's commands read the frames from the standard input, with the recording as their sound"):
+        val home: Aligner.Home = Aligner.Home(t"/c/fuel/mfa")
+        val encode: List[Text] = Recorder.encodeCommand(home, t"/p/talk.wav", t"/p/talk.webm", 60)
+        val line: Text = encode.join(t" ")
+
+        ( encode.head, line.contains(t" -framerate 60 "), line.contains(t" -i - -i /p/talk.wav "),
+          encode.has(t"libvpx-vp9"), encode.has(t"libopus"), encode.reverse.head,
+          Recorder.probeCommand(home, t"/p/talk.wav").head, Recorder.probeCommand(home, t"/p/talk.wav").reverse.head,
+          Recorder.installCommand(home).keep(2), Recorder.installCommand(home).reverse.head )
+
+      . assert(_ == ( t"/c/fuel/mfa/env/bin/ffmpeg", true, true, true, true, t"/p/talk.webm",
+                      t"/c/fuel/mfa/env/bin/ffprobe", t"/p/talk.wav",
+                      List(t"/c/fuel/mfa/bin/micromamba", t"install"), t"ffmpeg" ))
+
+      test(m"the clock's script takes the page's timers, its frames and its time, and hides the deck's controls"):
+        List(t"window.setTimeout =", t"window.requestAnimationFrame =", t"performance.now =",
+             t"document.getAnimations()", t"window.fuelClock =", t".pyro-deck-controls")
+        . filter(!Recorder.clock.contains(_))
+
+      . assert(_ == Nil)
+
       val script: Text =
         t"# Opening\n\nWelcome, [now](@intro) we *begin*.\n\n- And [this\n  is](@next) it.\n"
 
