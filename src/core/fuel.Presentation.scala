@@ -45,6 +45,7 @@ import pyrocosm.{Block, Inline, Tone}
 //   title  Effects, gently        # what the page is called; the file's name otherwise
 //   style  talk.css               # a stylesheet of its own, a file beside this one
 //   script  talk.js               # a script of its own, likewise
+//   fixture  talk.scala           # code compiled before the first slide's, and not shown
 //   slide
 //     markdown
 //         # Effects, gently
@@ -121,6 +122,12 @@ object Presentation:
   // a stylesheet cannot do — a backdrop which moves, say.
   case class Script(file: Text, line: Int)
 
+  // The fixture a presentation names: a file of Scala, by a path relative to the
+  // presentation's, which is compiled before the first slide's code and is not shown. It holds
+  // what the slides' code needs but would not show — an import, or a given — as a document's
+  // fixture does. It is compiled where the code is compiled as a session.
+  case class Fixture(file: Text, line: Int)
+
   // A state of the presentation: slide `slide` (from one) as it is first shown, or its
   // animation's frame `frame` (from one), with the id it has and the line of its slide.
   case class State(id: Optional[Text], line: Int, slide: Int, frame: Optional[Int] = Unset):
@@ -145,7 +152,7 @@ object Presentation:
   // state (5); a state with an id which the transcript does not cue (6); a state cued twice,
   // or out of its order (7); a cue which is not in what is said (8); a transcript which
   // cannot be read (9); a stylesheet which cannot be read (10); a script which cannot be
-  // read (11); and a video which cannot be read (12).
+  // read (11); a video which cannot be read (12); and a fixture which cannot be read (13).
   private def bolt(variant: Int): fulminate.Bolt =
     FuelBolts(FuelBolts.core, FuelBolts.presentation, variant)
 
@@ -161,7 +168,7 @@ object Presentation:
         case 1 =>
           if last == t"transcript"
           then t"A presentation does not name its transcript, which is given beside it: `fuel present <file> --transcript <transcript>`."
-          else t"A presentation has a `title`, a `style`, a `script` and `slide`s, but not `$last`."
+          else t"A presentation has a `title`, a `style`, a `script`, a `fixture` and `slide`s, but not `$last`."
 
         case 2 =>
           if last == t"code"
@@ -319,7 +326,11 @@ object Presentation:
         tel.field(t"script").let(_.atomTexts.to[List].join(t" ").trim).let: (file: Text) =>
           if file == t"" then Unset else Script(file, Compounds.line(tel, List(t"script")))
 
-      (Presentation(named, slides, style, script), problems.reverse)
+      val fixture: Optional[Fixture] =
+        tel.field(t"fixture").let(_.atomTexts.to[List].join(t" ").trim).let: (file: Text) =>
+          if file == t"" then Unset else Fixture(file, Compounds.line(tel, List(t"fixture")))
+
+      (Presentation(named, slides, style, script, fixture), problems.reverse)
 
   // A slide's parts as blocks, numbered nowhere, since a slide is not a file.
   private def unnumbered(blocks: List[Block]): List[Block] = blocks.map:
@@ -475,6 +486,10 @@ object Presentation:
   def unstyled(path: Text, style: Style): Block =
     failure(path, style.line, t"The stylesheet `${style.file}` could not be read.", 10)
 
+  // That the fixture a presentation, at `path`, names could not be read.
+  def unfixed(path: Text, fixture: Fixture): Block =
+    failure(path, fixture.line, t"The fixture `${fixture.file}` could not be read.", 13)
+
   // That the script a presentation, at `path`, names could not be read.
   def unscripted(path: Text, script: Script): Block =
     failure(path, script.line, t"The script `${script.file}` could not be read.", 11)
@@ -599,4 +614,5 @@ case class Presentation
   ( title:  Optional[Text],
     slides: List[Presentation.Slide],
     style:  Optional[Presentation.Style]  = Unset,
-    script: Optional[Presentation.Script] = Unset )
+    script: Optional[Presentation.Script] = Unset,
+    fixture: Optional[Presentation.Fixture] = Unset )

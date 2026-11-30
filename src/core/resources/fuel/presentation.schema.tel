@@ -62,7 +62,10 @@ record Frame
       A frame of an animated block: its code, and what is said of it. Its `id`, which may be
       on its line, names the state the block is in when the frame is shown: the transcript
       it is shown with links to it, as `[words](@id)`, to say when it arrives. A frame which
-      says `errors show` is meant not to compile, and shows what the compiler says of it.
+      says `errors show` is meant not to compile, and shows what the compiler says of it; one
+      which says `errors ignore` is not compiled at all, as code part-way through being
+      written is not; and one which says `errors none` must compile, and shows a tick where
+      the error of the frame before it was.
   field id String optional
   field code String optional
   field label String optional
@@ -112,6 +115,7 @@ select Part
 
 document
   field title String optional
+  field fixture String optional
   field style String optional
   field script String optional
   field slide Slide optional repeatable

@@ -458,6 +458,65 @@ error oops
 
       . assert(_ == 1)
 
+      test(m"a frame marked errors none which compiles has a tick where the error before it was"):
+        val text: Text =
+          t"```scala fuel\nframe\n  errors show\n  code\n      val a = 1\n      val n: Int = \"oops\"\n      val b = 2\n" +
+            t"frame\n  errors none\n  code\n      val a = 1\n      val n: Int = 1\n      val b = 2\n##\n```\n"
+
+        Checking.session(classpath, Nil): (checker: Checker) =>
+          val doc = Doc.parse(t"doc/anim.md", text, checker)
+
+          doc.blocks match
+            case Block.Code(_, _, _, _, animation, _, _, _) :: _ =>
+              animation.let: (animation: Block.Animation) =>
+                val ticks = animation.slides.map: slide =>
+                  slide.notes.filter(_.style == Block.Note.Style.Sound).map: note =>
+                    (note.line, Blocks.plain(note.caption))
+
+                (doc.problems.size, ticks)
+
+            case _ =>
+              Unset
+
+      . assert(_ == (0, List(Nil, List((1, t"✓")))))
+
+      test(m"a frame marked errors none which does not compile is a problem, and has no tick"):
+        val text: Text =
+          t"```scala fuel\nframe\n  code\n      val n: Int = 1\n" +
+            t"frame\n  errors none\n  code\n      val n: Int = \"oops\"\n##\n```\n"
+
+        Checking.session(classpath, Nil): (checker: Checker) =>
+          val doc = Doc.parse(t"doc/anim.md", text, checker)
+
+          doc.blocks match
+            case Block.Code(_, _, _, _, animation, _, _, _) :: _ =>
+              animation.let: (animation: Block.Animation) =>
+                (doc.problems.size, animation.slides.map(_.notes.size))
+
+            case _ =>
+              Unset
+
+      . assert(_ == (1, List(0, 0)))
+
+      test(m"a frame marked errors ignore is not compiled, and the session follows the last sound frame"):
+        val text: Text =
+          t"```scala fuel\nid steps\nframe\n  code\n      val n: Int = 1\n" +
+            t"frame\n  errors ignore\n  code\n      val n: Int = \"oops\"\n##\n```\n\n" +
+            t"```scala fuel\nfollows steps\n##\nval m: Int = n\n```\n"
+
+        Checking.session(classpath, Nil): (checker: Checker) =>
+          val doc = Doc.parse(t"doc/anim.md", text, checker)
+
+          doc.blocks match
+            case Block.Code(_, _, _, _, animation, _, _, _) :: _ =>
+              animation.let: (animation: Block.Animation) =>
+                (doc.problems.size, animation.slides.map(_.notes.size))
+
+            case _ =>
+              Unset
+
+      . assert(_ == (0, List(0, 0)))
+
       test(m"a java frame is highlighted without the checker, in its own language"):
         val text: Text =
           t"```scala fuel\nframe\n  code\n      val x: Int = 1\nframe\n" +
@@ -827,6 +886,22 @@ error oops
         (doc.problems, thrown(doc).exists(_.contains(t"boom")))
 
       . assert(_ == (Nil, true))
+
+      test(m"an animated fragment is run as its last frame"):
+        val frames: Text =
+          t"run\nframe\n  code\n      val n = 1\nframe\n  code\n      println(\"last\")"
+
+        val doc: Doc = parsed(t"```scala fuel\n$frames\n##\n```\n")
+        (outputs(doc).map(_.text), doc.problems)
+
+      . assert(_ == (List(t"last\n"), Nil))
+
+      test(m"a message of the compiler's does not name the object a fragment is wrapped in"):
+        ( Frames.unscoped(t"a value of <empty>.fuel__tmp_talk_tel_5.lute.type is not Showable"),
+          Frames.unscoped(t"fuel_doc_a_md_12.Lute is not fuel_core"),
+          Frames.caption(t"[↯/s.1.2] a value of <empty>.fuel_doc_a_md_3.lute.type is not Showable") )
+
+      . assert(_ == ((t"a value of lute.type is not Showable", t"Lute is not fuel_core", t"[↯/s.1.2] a value of lute.type is not Showable")))
 
       test(m"a fragment which is only parsed cannot be run"):
         val doc: Doc = parsed(fence(t"parse\nrun", t"val x = 1"))
@@ -1423,6 +1498,13 @@ item []:
         codes(framed + plain).map(_.animation.let(_.slides.size))
 
       . assert(_ == List(2, Unset))
+
+      test(m"a presentation names a fixture of its own, which is no fault"):
+        read(t"title  Talk\nfixture  talk.scala\nslide\n  markdown\n      a\n").let:
+          (presentation: Presentation, problems: List[Block]) =>
+            (presentation.fixture.let { fixture => (fixture.file, fixture.line) }, problems.size)
+
+      . assert(_ == ((t"talk.scala", 2), 0))
 
       test(m"a presentation names a script of its own, which is no fault"):
         read(t"title  Talk\nscript  talk.js\nslide\n  markdown\n      a\n").let:

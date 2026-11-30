@@ -37,12 +37,18 @@ import soundness.*
 import dysasymptotics.linearSize
 
 object Frames:
+  // A message of the compiler's without the objects fuel wraps fragments in, which it names
+  // `fuel_<scope>_<n>`: what a fragment defines is known to its reader by its own name, so
+  // `<empty>.fuel_doc_talk_md_5.lute.type` is `lute.type`.
+  def unscoped(message: Text): Text =
+    message.sub(r"(<empty>\.)?fuel_[A-Za-z0-9_]+_[0-9]+\.", t"")
+
   // What a frame shows of an error: the paragraph of the compiler's message which says what
   // is wrong, on one line. That is the library's own message where the compiler quotes one
   // (it begins with a bolt code), and otherwise the message's opening lines, before the
   // compiler turns to what it tried and what might be imported.
   def caption(message: Text): Text =
-    val lines: List[Text] = message.trim.cut(t"\n").map(_.trim)
+    val lines: List[Text] = unscoped(message).trim.cut(t"\n").map(_.trim)
 
     val own: Optional[Ordinal] = lines.where(_.starts(t"[↯/"))
     val from: List[Text] = own.lay(lines) { (index: Ordinal) => lines.skip(index.n0) }

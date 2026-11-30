@@ -64,7 +64,11 @@ import pyrocosm.{Block, Inline}
 //     highlight x  the variable
 //     errors show                 # the frame is meant not to compile: each of its errors is
 //                                 # a note on it, and a later fragment follows the last
-//                                 # frame which is not so marked
+//                                 # frame which is not so marked; `errors ignore`: the
+//                                 # frame is not compiled, as one part-way through being
+//                                 # written is not, and is highlighted alone; `errors none`:
+//                                 # the frame compiles, and says so with a tick where the
+//                                 # error of the frame before it was
 //   autoplay                      # play when shown; `loop` to start again at the end
 //   restart                       # in a session, a fresh one begins at this fragment
 //   typecheck                     # how far the compiler goes: `parse` (syntax alone),
@@ -72,7 +76,9 @@ import pyrocosm.{Block, Inline}
 //                                 # (every phase, which is where capture checking reports)
 //   feature experimental.captureChecking   # a language import, this fragment onward
 //   run                           # compile the fragment and run it: what it writes to the
-//                                 # standard streams is shown beneath it, styled as it was
+//                                 # standard streams is shown beneath it, styled as it was;
+//                                 # an animation is run as its last frame, and what that
+//                                 # writes is shown when the last frame is
 //   path config.json              # the fragment is the content of this file, named above it,
 //                                 # and written where a `run` fragment's relative paths lead
 //   substitute Lit..ond  ...      # a range (as a mark names one) shown as the text after it,
@@ -123,8 +129,10 @@ object Preamble:
       id:            Optional[Text]     = Unset,
       typed:         Boolean            = false )
 
+  // `None` is a frame's alone: it must compile, as one which says nothing must, and is
+  // shown to have done so, by a tick where the error of the frame before it was.
   enum Errors:
-    case Fail, Show, Ignore
+    case Fail, Show, Ignore, None
 
   val empty: Preamble = Preamble(Unset, Unset, Nil, Errors.Fail, Nil, Nil, false, false, Unset)
 
@@ -231,7 +239,11 @@ object Preamble:
               child(node, t"language"),
               marks(node),
               substitutions(node),
-              if child(node, t"errors") == t"show" then Errors.Show else Errors.Fail,
+              child(node, t"errors").lay(Errors.Fail):
+                case t"show"   => Errors.Show
+                case t"ignore" => Errors.Ignore
+                case t"none"   => Errors.None
+                case _         => Errors.Fail,
               named(child(node, t"id").or(node.primaryAtom)),
               !node.fields(t"typed").to[List].nil )
 

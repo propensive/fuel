@@ -108,12 +108,16 @@ object Presenter:
             if readText(sibling(path, script.file)).present then Nil
             else List(Presentation.unscripted(path, script))
 
+          val unfixed: List[Block] = presentation.fixture.lay(Nil): (fixture: Presentation.Fixture) =>
+            if readText(sibling(path, fixture.file)).present then Nil
+            else List(Presentation.unfixed(path, fixture))
+
           val unseen: List[Block] = Presentation.videos(presentation).bind: (file: Text, line: Int) =>
             if onDisk(sibling(path, file)) then Nil else List(Presentation.unseen(path, line, file))
 
           (transcript(path, presentation, said): @unchecked) match
-            case _ if !unstyled.nil || !unscripted.nil || !unseen.nil =>
-              print(problems + unstyled + unscripted + unseen)
+            case _ if !unstyled.nil || !unscripted.nil || !unseen.nil || !unfixed.nil =>
+              print(problems + unstyled + unscripted + unseen + unfixed)
               Problem.Unreadable
 
             case unread: Block =>
@@ -275,7 +279,12 @@ object Presenter:
   :   (Block, List[Block]) =
 
     def build(checker: Checker): (Block, List[Block]) =
-      val scala = Blocks.scala(checker, path, config.session)
+      // The presentation's fixture, where it names one which can be read: its path and text.
+      val fixture: Optional[(Text, Text)] = presentation.fixture.let: (fixture: Presentation.Fixture) =>
+        val file: Text = sibling(path, fixture.file)
+        readText(file).let { (text: Text) => (file, text) }
+
+      val scala = Blocks.scala(checker, path, config.session, fixture)
       val tables: Tables = Tables(path)
       val deck: Block = Presentation.deck(presentation, scala, Linker.none, tables)
       (deck, scala.problems + tables.problems)

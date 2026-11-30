@@ -196,7 +196,8 @@ which runs fences, not run; and a line ending `// does not compile` is compiled 
 fail. A fence which says `run` is compiled through every phase and run, as Flame runs a line,
 and what it writes to the standard streams is shown beneath it as a terminal would show it,
 styled, a colour it leaves to the terminal being the reader's own; what it throws is an error,
-as `errors` says. Its output is captured once, with the fence, and changes only when the fence
+as `errors` says. An animated fence which says `run` is run as its last frame, and what that
+writes is shown beneath it when the last frame is shown. Its output is captured once, with the fence, and changes only when the fence
 does, or with `--force`. [`doc/markdown.md`](../doc/markdown.md) shows each.
 
 A fence marked ` ```tabular ` is a table, written in TEL to the schema `tabular`: `column`s, each
@@ -256,7 +257,10 @@ without frames of its own, in the same language, are one animated block, its fra
 slides, each with the slide's marks and its `label`, `hold` and `at`: stepping from one to the
 next moves what stays and fades what arrives and departs, as a fence's `frame`s do. A slide
 whose code has `frame`s of its own is an animation alone. A frame which says `errors show` is meant not
-to compile, and shows what the compiler says of it, as a fence's frame does; an example of a
+to compile, and shows what the compiler says of it, as a fence's frame does; one which says
+`errors ignore` is not compiled at all, and is highlighted alone, as suits code part-way
+through being written; and one which says `errors none` must compile, and shows a tick (`✓`)
+where the error of the frame before it was, as suits the frame which puts a mistake right. An example of a
 mistake is written so, and not as a slide of its own, since a slide joined to its neighbours as
 a frame does not keep what its `syntax` says of errors. Code is compiled as `fuel show`
 compiles a document, against the configured classpath where there is one, and what it reports is
@@ -333,6 +337,11 @@ which names it.
 A presentation may name a script of its own in the same way, with `script`: a JavaScript
 file, run by the page after Pyrocosm's own script, for what a stylesheet cannot do, such as a
 backdrop which moves.
+
+And it may name a fixture, with `fixture`: a file of Scala which is compiled before the first
+slide's code, and is not shown. It holds what the slides' code needs but should not show, an
+import or a given, as a document's fixture does; it is compiled where the configuration says
+`session`. A fixture which cannot be read fails the presentation, at the line which names it.
 
 ### A video on a slide
 
