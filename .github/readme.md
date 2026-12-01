@@ -45,7 +45,7 @@ which could not be recorded (status 11), and from a command line it did not unde
 
 Every error, diagnostic and failure fuel reports is named by a bolt code, the scheme of all of
 Propensive's projects: `↯/f.25` to `↯/f.28` are fuel's (its core, API, client and launcher), as
-`FuelBolts` declares, and `[↯/f.27.5.7] usage: fuel show <file>` is printed after its code's
+`FuelBolts` declares, and `↯/f.27.5.7 usage: fuel show <file>` is printed after its code's
 label. A code which carries another names the error reported on account of it: a glossary's
 fault the TEL schema finds, `↯/f.25.4.1/s.…`, carries the TEL error's own code. The record of
 what every code means is `bolt.tel` in
