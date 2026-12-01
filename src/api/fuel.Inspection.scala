@@ -55,10 +55,11 @@ object Inspection:
 
   // Every call into the compiler which may fail is made through this. Contingency recovers
   // only from an `Exception`, and the compiler signals what it cannot read as often with an
-  // `AssertionError` (stenography's named-tuple check, among others), so whatever it throws is
-  // caught here, once, as a `ReadError`, which `safely` and `recover` then see.
+  // `AssertionError` (stenography's named-tuple check, among others), so whatever it throws
+  // which a process can survive is caught here, once, as a `ReadError`, which `safely` and
+  // `recover` then see.
   private def reading[result](block: => result): result raises ReadError =
-    try block catch case error: Throwable => abort(ReadError(error))
+    try block catch case Survivable(error) => abort(ReadError(error))
 
   // The members left out of the model because reading them failed, and the first failure:
   // what a compile reports, so that a model with gaps says why.
