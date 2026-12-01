@@ -1233,7 +1233,7 @@ item []:
             case ForcedAlignment.Outcome.Failed(code, _) => code.label
             case _                                       => t""
 
-      . assert(_ == t"[↯/f.27.1.6]")
+      . assert(_ == t"↯/f.27.1.6")
 
       test(m"the transcript's words are compared with the alignment's, a word the aligner did not know standing for any"):
         val comparison = ForcedAlignment.compare(List(t"one", t"two", t"three", t"four", t"five", t"six"), aligned)
@@ -5216,6 +5216,7 @@ define  user interface
       . assert(_ == (List((Tone.Failure, 3)), 2))
 
     suite(m"Latest"):
+      import probates.cancelProbate
       import threads.virtualThreads
 
       // Whether a promise is kept within ten seconds.
@@ -6676,6 +6677,7 @@ entry .Channel
       // The compiler's one thread, held until `release` is kept, or ten seconds pass: whether
       // it was released, which is whether what ran meanwhile did not wait for it.
       def holding[result](body: => result): (result, Boolean) =
+        import probates.cancelProbate
         import threads.virtualThreads
         val begun: Promise[Unit] = Promise()
         val release: Promise[Unit] = Promise()
@@ -6705,6 +6707,7 @@ entry .Channel
       . assert(_ == (false, true))
 
       test(m"code is highlighted alone on any thread, however deep, as on the compiler's"):
+        import probates.cancelProbate
         import threads.virtualThreads
         val deep: Text = t"val x = f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(1))))))))))))))))\n"
 
