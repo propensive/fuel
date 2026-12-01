@@ -43,6 +43,9 @@ import pyrocosm.{Block, Inline, Tone}
 // a browser one slide at a time, to the schema `presentation` (`fuel/presentation.schema.tel`).
 //
 //   title  Effects, gently        # what the page is called; the file's name otherwise
+//   style  talk.css               # a stylesheet of its own, a file beside this one
+//   script  talk.js               # a script of its own, likewise
+//   fixture  talk.scala           # code compiled before the first slide's, and not shown
 //   slide
 //     markdown
 //         # Effects, gently
@@ -96,6 +99,10 @@ object Presentation:
   enum Part:
     case Prose(markdown: Text)
 
+    // A video: its file, as it is written — relative to the presentation's — shown in the
+    // middle of its slide and played, without sound, from its start when the slide is shown.
+    case Video(file: Text)
+
     case Code
       ( language: Text,
         code:     Text,
@@ -105,6 +112,21 @@ object Presentation:
         at:       Optional[Double] = Unset )
 
   case class Slide(parts: List[Part], line: Int, id: Optional[Text] = Unset)
+
+  // The stylesheet a presentation names: its file, as it is written — relative to the
+  // presentation's — and the line which names it. Its rules come after Pyrocosm's own, so a
+  // presentation may be set in a site's colours and faces.
+  case class Style(file: Text, line: Int)
+
+  // The script a presentation names, likewise: run by its page after Pyrocosm's own, for what
+  // a stylesheet cannot do — a backdrop which moves, say.
+  case class Script(file: Text, line: Int)
+
+  // The fixture a presentation names: a file of Scala, by a path relative to the
+  // presentation's, which is compiled before the first slide's code and is not shown. It holds
+  // what the slides' code needs but would not show — an import, or a given — as a document's
+  // fixture does. It is compiled where the code is compiled as a session.
+  case class Fixture(file: Text, line: Int)
 
   // A state of the presentation: slide `slide` (from one) as it is first shown, or its
   // animation's frame `frame` (from one), with the id it has and the line of its slide.
@@ -128,8 +150,9 @@ object Presentation:
   // carries the TEL error's own code (1); a slide's code with nothing in it (2); an empty
   // slide (3); an id which two states have, or a state which has two (4); a cue which names no
   // state (5); a state with an id which the transcript does not cue (6); a state cued twice,
-  // or out of its order (7); a cue which is not in what is said (8); and a transcript which
-  // cannot be read (9).
+  // or out of its order (7); a cue which is not in what is said (8); a transcript which
+  // cannot be read (9); a stylesheet which cannot be read (10); a script which cannot be
+  // read (11); a video which cannot be read (12); and a fixture which cannot be read (13).
   private def bolt(variant: Int): fulminate.Bolt =
     FuelBolts(FuelBolts.core, FuelBolts.presentation, variant)
 
@@ -145,7 +168,7 @@ object Presentation:
         case 1 =>
           if last == t"transcript"
           then t"A presentation does not name its transcript, which is given beside it: `fuel present <file> --transcript <transcript>`."
-          else t"A presentation has a `title` and `slide`s, but not `$last`."
+          else t"A presentation has a `title`, a `style`, a `script`, a `fixture` and `slide`s, but not `$last`."
 
         case 2 =>
           if last == t"code"
@@ -260,6 +283,7 @@ object Presentation:
       child.keyword match
         case t"markdown" => List(Part.Prose(source(child).or(words(child).join(t" "))))
         case t"syntax"   => code(child, node, line)
+        case t"video"    => List(Part.Video(words(child).join(t" ")))
         case _           => Nil
 
     // A slide, its compound giving the order of its parts and `node` the TEL of each `syntax`,
@@ -294,7 +318,19 @@ object Presentation:
 
       val named: Optional[Text] = title.let: (title: Text) => if title == t"" then Unset else title
 
-      (Presentation(named, slides), problems.reverse)
+      val style: Optional[Style] =
+        tel.field(t"style").let(_.atomTexts.to[List].join(t" ").trim).let: (file: Text) =>
+          if file == t"" then Unset else Style(file, Compounds.line(tel, List(t"style")))
+
+      val script: Optional[Script] =
+        tel.field(t"script").let(_.atomTexts.to[List].join(t" ").trim).let: (file: Text) =>
+          if file == t"" then Unset else Script(file, Compounds.line(tel, List(t"script")))
+
+      val fixture: Optional[Fixture] =
+        tel.field(t"fixture").let(_.atomTexts.to[List].join(t" ").trim).let: (file: Text) =>
+          if file == t"" then Unset else Fixture(file, Compounds.line(tel, List(t"fixture")))
+
+      (Presentation(named, slides, style, script, fixture), problems.reverse)
 
   // A slide's parts as blocks, numbered nowhere, since a slide is not a file.
   private def unnumbered(blocks: List[Block]): List[Block] = blocks.map:
@@ -309,7 +345,8 @@ object Presentation:
     ( presentation: Presentation,
       scala:        Embedding.ScalaCode,
       linker:       Linker,
-      tables: Tables = Tables(t"") )
+      tables: Tables = Tables(t""),
+      icons:  Text -> Optional[Text] = _ => Unset )
   :   Block =
 
     val embeddings: List[Embedding] = List(scala, Embedding.JavaCode, tables)
@@ -323,10 +360,13 @@ object Presentation:
 
     def blocks(part: Part, line: Int): List[Block] = part match
       case Part.Prose(markdown) =>
-        Blocks.of(Parser.parse(markdown), embeddings, linker)
+        Blocks.of(Parser.parse(markdown), embeddings, Blocks.Context(linker, icons = icons))
 
       case code: Part.Code =>
         scala.embedWith(info(code.language), code.preamble, code.code, line)
+
+      case Part.Video(file) =>
+        List(Block.Video(address(presentation, file), name(file)))
 
     def leaf(slide: Slide): Block.Leaf =
       Block.Leaf(unnumbered(slide.parts.bind(blocks(_, slide.line))))
@@ -334,7 +374,9 @@ object Presentation:
     // A slide's code as a frame of a run: its code, its marks, its label, hold and time.
     def frame(code: Part.Code): Preamble.Frame =
       val label: List[Inline] = code.label.lay(Nil)(Blocks.inline(_, linker))
-      Preamble.Frame(code.code, label, code.hold, code.at, Unset, code.preamble.marks)
+      Preamble.Frame
+        ( code.code, label, code.hold, code.at, Unset, code.preamble.marks,
+          typed = code.preamble.typed, swept = code.preamble.swept )
 
     // A run of slides as one fragment: the first's preamble, its marks given to its frame, and
     // a frame for each.
@@ -411,6 +453,9 @@ object Presentation:
     case code: Part.Code =>
       framed(code.preamble, code.code)
 
+    case Part.Video(_) =>
+      Nil
+
     case Part.Prose(markdown) =>
       Blocks.fences(Parser.parse(markdown)).bind: (fence: Blocks.Fence) =>
         if !fence.info.has(t"fuel") then Nil else
@@ -437,6 +482,55 @@ object Presentation:
   private def failure(path: Text, line: Int, message: Text, variant: Int): Block =
     val location: Block.Location = Block.Location(path, line)
     Block.Diagnostic(Tone.Failure, location, List(Block.paragraph(message)), code = bolt(variant))
+
+  // That the stylesheet a presentation, at `path`, names could not be read.
+  def unstyled(path: Text, style: Style): Block =
+    failure(path, style.line, t"The stylesheet `${style.file}` could not be read.", 10)
+
+  // That the fixture a presentation, at `path`, names could not be read.
+  def unfixed(path: Text, fixture: Fixture): Block =
+    failure(path, fixture.line, t"The fixture `${fixture.file}` could not be read.", 13)
+
+  // That the script a presentation, at `path`, names could not be read.
+  def unscripted(path: Text, script: Script): Block =
+    failure(path, script.line, t"The script `${script.file}` could not be read.", 11)
+
+  // That a video which a slide of a presentation, at `path`, shows could not be read.
+  def unseen(path: Text, line: Int, file: Text): Block =
+    failure(path, line, t"The video `$file` could not be read.", 12)
+
+  // The drawing of an SVG file, as an icon in a slide's text is given it: its `<svg>` element,
+  // without what comes before it in the file, an XML declaration or a comment. Nothing, where
+  // the text has no such element.
+  def drawing(svg: Text): Optional[Text] =
+    val parts: List[Text] = svg.cut(t"<svg")
+    if parts.size < 2 then Unset else t"<svg${parts.skip(1).join(t"<svg")}".trim
+
+  // The videos a presentation shows: each file once, as it is written, with the line of the
+  // first slide which shows it.
+  def videos(presentation: Presentation): List[(Text, Int)] =
+    val all: List[(Text, Int)] = presentation.slides.bind: (slide: Slide) =>
+      slide.parts.bind:
+        case Part.Video(file) => List((file, slide.line))
+        case _                => Nil
+
+    all.indexed.bind: (video: (Text, Int), index: Ordinal) =>
+      if all.keep(index.n0).filter(_(0) == video(0)).nil then List(video) else Nil
+
+  // A file's name, without the directories it is in.
+  private def name(file: Text): Text = file.cut(t"/").reverse.head.or(file)
+
+  // Where the page of a presentation finds a video it shows: relative to the page, a path
+  // which the presentation's frontend answers with the file. Two files of one name in
+  // different directories have different addresses, by their order.
+  def address(presentation: Presentation, file: Text): Text =
+    val index: Int =
+      videos(presentation).indexed.bind: (video: (Text, Int), index: Ordinal) =>
+        if video(0) == file then List(index.n0) else Nil
+
+      . head.or(0)
+
+    t"media/${index.show}/${name(file)}"
 
   // That the transcript a presentation is given could not be read.
   def unread(file: Text): Block =
@@ -524,4 +618,9 @@ object Presentation:
     val faults: List[Block] = doubled + repeated + stray + unknown + recued + uncued
     if faults.nil then disordered(transcript.cues, ids) else faults
 
-case class Presentation(title: Optional[Text], slides: List[Presentation.Slide])
+case class Presentation
+  ( title:  Optional[Text],
+    slides: List[Presentation.Slide],
+    style:  Optional[Presentation.Style]  = Unset,
+    script: Optional[Presentation.Script] = Unset,
+    fixture: Optional[Presentation.Fixture] = Unset )

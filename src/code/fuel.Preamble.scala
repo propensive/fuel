@@ -64,7 +64,11 @@ import pyrocosm.{Block, Inline}
 //     highlight x  the variable
 //     errors show                 # the frame is meant not to compile: each of its errors is
 //                                 # a note on it, and a later fragment follows the last
-//                                 # frame which is not so marked
+//                                 # frame which is not so marked; `errors ignore`: the
+//                                 # frame is not compiled, as one part-way through being
+//                                 # written is not, and is highlighted alone; `errors none`:
+//                                 # the frame compiles, and says so with a tick where the
+//                                 # error of the frame before it was
 //   autoplay                      # play when shown; `loop` to start again at the end
 //   restart                       # in a session, a fresh one begins at this fragment
 //   typecheck                     # how far the compiler goes: `parse` (syntax alone),
@@ -72,7 +76,9 @@ import pyrocosm.{Block, Inline}
 //                                 # (every phase, which is where capture checking reports)
 //   feature experimental.captureChecking   # a language import, this fragment onward
 //   run                           # compile the fragment and run it: what it writes to the
-//                                 # standard streams is shown beneath it, styled as it was
+//                                 # standard streams is shown beneath it, styled as it was;
+//                                 # an animation is run as its last frame, and what that
+//                                 # writes is shown when the last frame is
 //   path config.json              # the fragment is the content of this file, named above it,
 //                                 # and written where a `run` fragment's relative paths lead
 //   substitute Lit..ond  ...      # a range (as a mark names one) shown as the text after it,
@@ -108,7 +114,11 @@ object Preamble:
   // A frame of an animation: its code, absent when the `code` child is missing (which is a
   // problem, reported where the frame is), and what else is said of it. Its `id`, on its line
   // or beneath it, names the state the animation is in when the frame is shown, by which a
-  // presentation's transcript says when it arrives.
+  // presentation's transcript says when it arrives. A frame which is `typed` is arrived at by
+  // typing: the change from the frame before is made a keypress at a time, behind a cursor,
+  // as an editor's user would make it, where it would otherwise be made by moving its tokens.
+  // A frame which is `swept` takes the place of the frame before it at once, from left to
+  // right, in a quarter of a second: for a frame which follows closely on the last.
   case class Frame
     ( code:          Optional[Text],
       label:         List[Inline]       = Nil,
@@ -118,10 +128,14 @@ object Preamble:
       marks:         List[Mark]         = Nil,
       substitutions: List[Substitution] = Nil,
       errors:        Errors             = Errors.Fail,
-      id:            Optional[Text]     = Unset )
+      id:            Optional[Text]     = Unset,
+      typed:         Boolean            = false,
+      swept:         Boolean            = false )
 
+  // `None` is a frame's alone: it must compile, as one which says nothing must, and is
+  // shown to have done so, by a tick where the error of the frame before it was.
   enum Errors:
-    case Fail, Show, Ignore
+    case Fail, Show, Ignore, None
 
   val empty: Preamble = Preamble(Unset, Unset, Nil, Errors.Fail, Nil, Nil, false, false, Unset)
 
@@ -228,8 +242,14 @@ object Preamble:
               child(node, t"language"),
               marks(node),
               substitutions(node),
-              if child(node, t"errors") == t"show" then Errors.Show else Errors.Fail,
-              named(child(node, t"id").or(node.primaryAtom)) )
+              child(node, t"errors").lay(Errors.Fail):
+                case t"show"   => Errors.Show
+                case t"ignore" => Errors.Ignore
+                case t"none"   => Errors.None
+                case _         => Errors.Fail,
+              named(child(node, t"id").or(node.primaryAtom)),
+              !node.fields(t"typed").to[List].nil,
+              !node.fields(t"swept").to[List].nil )
 
       val frames: List[Frame] = framesOf(tel)
 
@@ -273,7 +293,9 @@ object Preamble:
           flag(t"run"),
           atoms(t"path").head,
           substitutions(tel),
-          alternatives )
+          alternatives,
+          flag(t"typed"),
+          flag(t"swept") )
 
 case class Preamble
   ( context:  Optional[Text],
@@ -291,7 +313,9 @@ case class Preamble
     run:      Boolean              = false,
     path:     Optional[Text]       = Unset,
     substitutions: List[Preamble.Substitution] = Nil,
-    alternatives:  List[Preamble.Alternative]  = Nil ):
+    alternatives:  List[Preamble.Alternative]  = Nil,
+    typed:         Boolean                     = false,
+    swept:         Boolean                     = false ):
 
   def scalaContext: Optional[harlequin.Scala.Context] = context match
     case t"term" => harlequin.Scala.Context.Term

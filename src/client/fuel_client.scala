@@ -316,7 +316,10 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
               case Presenter.Problem.Unaligned  => Unaligned
 
               case (title: Text, deck: Block) =>
-                val frontend: pyrocosm.WebFrontend = Presenter.frontend(port)
+                val styles: Optional[Text] = Presenter.styles(absolute(directory, operand))
+                val scripts: Optional[Text] = Presenter.scripts(absolute(directory, operand))
+                val media: List[(Text, Text)] = Presenter.media(absolute(directory, operand))
+                val frontend: pyrocosm.WebFrontend = Presenter.frontend(port, styles, scripts, media)
                 async(frontend.run(Presenter.interface(title, deck))((_: pyrocosm.Event) => ()))
                 val url: Text = t"http://localhost:${port.show}/"
                 Out.println(t"fuel: presenting $title at $url (Ctrl+C to stop)")
@@ -408,8 +411,14 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
 
                 case (title: Text, deck: Block) =>
                   // Served only for the browser which records it, on a port which is free.
+                  // It is served as `fuel present` serves it: with its own stylesheet, script
+                  // and videos.
                   val port: Int = Recorder.port()
-                  val frontend: pyrocosm.WebFrontend = Presenter.frontend(port)
+
+                  val frontend: pyrocosm.WebFrontend =
+                    Presenter.frontend
+                      ( port, Presenter.styles(path), Presenter.scripts(path), Presenter.media(path) )
+
                   async(frontend.run(Presenter.interface(title, deck))((_: pyrocosm.Event) => ()))
                   val url: Text = t"http://localhost:${port.show}/"
                   val result = Recorder.record(url, align, output, size, rate, mode, browser)

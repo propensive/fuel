@@ -198,7 +198,8 @@ which runs fences, not run; and a line ending `// does not compile` is compiled 
 fail. A fence which says `run` is compiled through every phase and run, as Flame runs a line,
 and what it writes to the standard streams is shown beneath it as a terminal would show it,
 styled, a colour it leaves to the terminal being the reader's own; what it throws is an error,
-as `errors` says. Its output is captured once, with the fence, and changes only when the fence
+as `errors` says. An animated fence which says `run` is run as its last frame, and what that
+writes is shown beneath it when the last frame is shown. Its output is captured once, with the fence, and changes only when the fence
 does, or with `--force`. [`doc/markdown.md`](../doc/markdown.md) shows each.
 
 A fence marked ` ```tabular ` is a table, written in TEL to the schema `tabular`: `column`s, each
@@ -258,7 +259,10 @@ without frames of its own, in the same language, are one animated block, its fra
 slides, each with the slide's marks and its `label`, `hold` and `at`: stepping from one to the
 next moves what stays and fades what arrives and departs, as a fence's `frame`s do. A slide
 whose code has `frame`s of its own is an animation alone. A frame which says `errors show` is meant not
-to compile, and shows what the compiler says of it, as a fence's frame does; an example of a
+to compile, and shows what the compiler says of it, as a fence's frame does; one which says
+`errors ignore` is not compiled at all, and is highlighted alone, as suits code part-way
+through being written; and one which says `errors none` must compile, and shows a tick (`✓`)
+where the error of the frame before it was, as suits the frame which puts a mistake right. An example of a
 mistake is written so, and not as a slide of its own, since a slide joined to its neighbours as
 a frame does not keep what its `syntax` says of errors. Code is compiled as `fuel show`
 compiles a document, against the configured classpath where there is one, and what it reports is
@@ -314,6 +318,111 @@ micromamba`, `micromamba create -p ~/.cache/fuel/mfa/env -c conda-forge
 one take, as WAV or FLAC for choice (MFA's own sox and ffmpeg convert the other formats); a
 whole talk is aligned as one utterance, which MFA manages but is its weakest case, so if it
 finds no alignment fuel tries once more with wider beams.
+
+### A stylesheet of its own
+
+A presentation is shown in Pyrocosm's colours and faces unless it names a stylesheet, with
+`style`, by a path relative to its own file:
+
+```
+title  Effects, gently
+style  talk.css
+```
+
+The stylesheet is a CSS file, linked by the presentation's page after Pyrocosm's own, so its
+rules prevail. It may set Pyrocosm's custom properties (`--pyro-code-bg`, the
+`--pyro-code-accent-…` of each kind of token, `--pyro-font-mono` and the rest), give rules to
+what is on a slide (`.pyro-stage`, `.pyro-leaf`, `.pyro-codeblock`), and begin with the
+`@import` of its fonts. A stylesheet which cannot be read fails the presentation, at the line
+which names it.
+
+A presentation may name a script of its own in the same way, with `script`: a JavaScript
+file, run by the page after Pyrocosm's own script, for what a stylesheet cannot do, such as a
+backdrop which moves.
+
+And it may name a fixture, with `fixture`: a file of Scala which is compiled before the first
+slide's code, and is not shown. It holds what the slides' code needs but should not show, an
+import or a given, as a document's fixture does; it is compiled where the configuration says
+`session`. A fixture which cannot be read fails the presentation, at the line which names it.
+
+### An icon in a slide's text
+
+An image in a slide's Markdown which is an SVG file, by a path relative to the presentation's,
+is drawn in the text as an icon: as large as the text, and of its colour, so a logo of one
+colour suits it.
+
+```
+slide
+  markdown
+      ![GitHub](logos/github.svg) github.com/propensive/soundness
+```
+
+What the image is called describes the icon to a reader who cannot see it. An image which is
+not an SVG file, or cannot be read, is a link to it, as an image in a document is.
+
+### A video on a slide
+
+A slide may show a video, with `video` and the path of its file, relative to the
+presentation's:
+
+```
+slide
+  video  logo.webm
+```
+
+It is shown in the middle of the slide, as large as the slide allows, and played once, without
+sound, from its start each time the slide is shown; it is left on its last frame. A video with
+an alpha channel, as a WebM may have, shows the presentation's background through it. A video
+which cannot be read fails the presentation, at the line of its slide.
+
+### Typed changes
+
+A step of an animation moves the tokens which stay to their new places, and fades the others in
+and out. That suits a change which rearranges the code. A change which is better seen made is
+*typed*: a frame which says `typed` is arrived at by typing the change from the frame before,
+a keypress at a time, quickly but not evenly, behind a cursor a character wide.
+
+```
+slide
+  syntax scala
+    frame
+      code
+          val id = uuid"not-a-uuid"
+    frame
+      typed
+      code
+          val id = uuid"7a0c2f5e-1b6d-4c3a-9e8f-2d4b6a8c0e1f"
+```
+
+What the two frames share is kept, character by character and across lines: what they begin
+and end with, and, of what is between, the longest runs they have in common. Only what differs
+is erased and typed, so a line which is indented, or has another put before it, is not typed
+again. While it is typed, a character keeps the colour it had, and
+one typed into a token which keeps characters of another colour takes theirs: the frame's own
+colours arrive when the typing is done, with its marks. `typed` on the `syntax` itself makes
+every frame of the animation typed, and on a slide which is a frame of a run, that slide. A
+fence's frames in a document may be typed too. Under `--autoplay`, a typed step is started as
+long before its time as its typing takes, as any step is.
+
+### Swept changes
+
+A step which moves its tokens takes a second or more, and a typed one as long as its typing.
+Where the frames follow one another more closely than that, as where each is cued by a word
+or two of a list, a frame may say `swept`: it takes the place of the frame before it at once,
+from left to right, in a quarter of a second, marks and all. `swept` on the `syntax` itself
+makes every frame of the animation swept; a frame which is both `typed` and `swept` is typed.
+
+```
+slide
+  syntax scala
+    frame text
+      code
+          val name = t"Viola"
+    frame address
+      swept
+      code
+          val site = url"https://illyria.example.com/court"
+```
 
 ### Recording
 

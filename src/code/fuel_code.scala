@@ -183,7 +183,7 @@ object Embedding:
     // `-Zbolt-codes`, and the code `base`, carrying that code where it has one.
     private def compiled(message: Text, base: fulminate.Bolt): (Text, fulminate.Bolt) =
       val (code, length) = fulminate.Bolt.prefix(message)
-      (message.skip(length), base.carrying(code))
+      (Frames.unscoped(message.skip(length)), base.carrying(code))
 
     // What is compiled around a fragment: the text before it, whose length shifts every
     // diagnostic and whose lines are dropped from the rendering; the text after it; and the
@@ -476,8 +476,9 @@ object Embedding:
         else if code.trim == t"" then described
         else described + List(Preamble.Frame(code))
 
-      // A fragment is run when its preamble asks and it can be: one only parsed, a type, or an
-      // animation cannot, which is a problem at the preamble's `run` line.
+      // A fragment is run when its preamble asks and it can be: one only parsed, or a type,
+      // cannot, which is a problem at the preamble's `run` line. An animation is run as its
+      // last frame.
       val runnable: Boolean = preamble.run && {
         val line: Int = header.lay(fence + 1): (text: Text) =>
           fence + 2 + text.cut(t"\n").indexed.seek(_(0).trim == t"run").let(_(1).n0).or(0)
@@ -486,7 +487,6 @@ object Embedding:
           if mode == Preamble.Mode.Parse
           then (t"A fragment which is only parsed cannot be run.", 1)
           else if context == harlequin.Scala.Context.Type then (t"A type cannot be run.", 2)
-          else if !frames.nil then (t"An animated fragment cannot be run.", 3)
           else Unset
 
         reason.let: (text: Text, variant: Int) =>
@@ -518,7 +518,8 @@ object Embedding:
 
         val versioned: Preamble = preamble.copy(marks = marks, substitutions = substitutions)
 
-        if !frames.nil then animated(frames, versioned, language, framed, mode, checked, id, start, joining)
+        if !frames.nil
+        then animated(frames, versioned, language, framed, mode, checked, id, start, joining, run)
         else if language == t"scala"
         then embedPlain(code, versioned, framed, mode, checked, id, start, run, joining)
         else
@@ -670,10 +671,11 @@ object Embedding:
         checked:  Boolean,
         id:       Text,
         start:    Int,
-        joining:  Boolean = true )
+        joining:  Boolean = true,
+        run:      Boolean = false )
     :   List[Block] =
 
-      val built: List[(List[Block.Line], Block.Slide.Detail)] =
+      val staged: List[(List[Block.Line], Block.Slide.Detail, Optional[Int], Boolean)] =
         frames.indexed.map: (frame: Preamble.Frame, index: Ordinal) =>
           val code: Text = frame.code.or(t"")
           val own: Text = frame.language.or(language)
@@ -681,8 +683,12 @@ object Embedding:
           val number: Text = (index.n0 + 1).show
           val expected: Boolean = frame.errors == Preamble.Errors.Show
 
+          // A frame which says `errors ignore` is not compiled: code part-way through being
+          // written, which is highlighted alone, and of which nothing is reported.
+          val ignored: Boolean = frame.errors == Preamble.Errors.Ignore
+
           val highlighted: Optional[SourceCode | Throwable] =
-            highlight(own, code, framing, mode, checked && scala)
+            highlight(own, code, framing, mode, checked && scala && !ignored)
 
           // The errors of a frame which is meant not to compile, each a note on it whose
           // caption is the compiler's message, on one line, as far as it says what is wrong.
@@ -706,8 +712,10 @@ object Embedding:
 
           val raw: List[Block.Line] = highlighted match
             case error: Throwable =>
-              val message: Text = t"Frame $number could not be highlighted: ${error.toString.tt}"
-              report(Block.Location(path, start), message, bolt(FuelBolts.frame, 3))
+              if !ignored then
+                val message: Text = t"Frame $number could not be highlighted: ${error.toString.tt}"
+                report(Block.Location(path, start), message, bolt(FuelBolts.frame, 3))
+
               lines(code)
 
             case source: SourceCode =>
@@ -716,7 +724,7 @@ object Embedding:
                   val message: Text = t"Frame $number is marked `errors show`, but it compiled."
                   report(Block.Location(path, start), message, bolt(FuelBolts.frame, 5))
 
-              else if checked && scala && preamble.errors == Preamble.Errors.Fail then
+              else if checked && scala && !ignored && preamble.errors == Preamble.Errors.Fail then
                 source.diagnostics.each: (diagnostic: harlequin.Diagnostic) =>
                   if diagnostic.importance == harlequin.Diagnostic.Importance.Error then
                     val (message, code) = compiled(diagnostic.message, bolt(FuelBolts.frame, 4))
@@ -736,12 +744,45 @@ object Embedding:
                 frame.hold,
                 frame.at,
                 if own == language then Unset else Language(own),
-                failures + notes(code, preamble.marks + frame.marks) )
+                failures + notes(code, preamble.marks + frame.marks),
+                // A frame which is typed, or any frame of a fragment which is, is arrived at
+                // by an edit.
+                // One which is swept, likewise, takes the last one's place at once.
+                if frame.typed || preamble.typed then Block.Transition.Kind.Edit
+                else if frame.swept || preamble.swept then Block.Transition.Kind.Sweep
+                else Block.Transition.Kind.Morph )
 
-          (frameLines, detail)
+          // Where this frame's first error is, if it shows any; and whether it is sound: one
+          // which says `errors none`, and compiled without error.
+          val failed: Optional[Int] = failures.head.let(_.line)
+
+          val sound: Boolean = frame.errors == Preamble.Errors.None && checked && scala &&
+            ( highlighted match
+                case source: SourceCode =>
+                  source.diagnostics.filter(_.importance == harlequin.Diagnostic.Importance.Error).nil
+
+                case _ =>
+                  false )
+
+          (frameLines, detail, failed, sound)
+
+      // A frame which is sound has a tick beneath the line the frame before it has its error
+      // on, where that frame shows one, so that the tick takes the error's place; and else
+      // beneath its last line.
+      val built: List[(List[Block.Line], Block.Slide.Detail)] =
+        staged.indexed.map: (entry, index: Ordinal) =>
+          val (frameLines, detail, _, sound) = entry
+
+          if !sound then (frameLines, detail) else
+            val final0: Int = (frameLines.size - 1).max(0)
+            val before: Optional[Int] = staged.keep(index.n0).reverse.head.let(_(2))
+            val line: Int = before.lay(final0)(_.min(final0))
+            val tick = Block.Note(line, 0, 0, Block.Note.Style.Sound, Inline.text(t"✓"))
+            (frameLines, detail.copy(notes = tick :: detail.notes))
 
       val last: Optional[Preamble.Frame] = frames.reverse.seek: (frame: Preamble.Frame) =>
-        frame.language.or(language) == t"scala" && frame.errors != Preamble.Errors.Show
+        frame.language.or(language) == t"scala" &&
+          (frame.errors == Preamble.Errors.Fail || frame.errors == Preamble.Errors.None)
 
       val followed: Text = last.let(_.code).or(t"")
 
@@ -759,7 +800,13 @@ object Embedding:
 
       val first: List[Block.Line] = frameLines.head.or(Nil)
       val marks: List[Block.Note] = details.head.lay(Nil)(_.notes)
-      List(Block.Code(Language(language), first, marks, start, animation, id))
+      // An animation which is run is run as its last sound frame, which is what has joined
+      // the session; what it writes is shown beneath it when its last frame is.
+      val output: List[Block] =
+        if run && checked && joining && last.present then ran(followed, framing, preamble, start)
+        else Nil
+
+      Block.Code(Language(language), first, marks, start, animation, id) :: output
 
     private def embedPlain
       ( code:     Text,
@@ -938,7 +985,7 @@ object Embedding:
                 if from >= 0 && placed.line == index then placed
                 else Block.Note(index, 0, text.length, style)
 
-              val message: Text = diagnostic.message.trim
+              val message: Text = Frames.unscoped(diagnostic.message).trim
               val lines: List[Block.Line] = replaced(line)
 
               if message.contains(t"\n") then
@@ -987,7 +1034,7 @@ object Embedding:
                   case _                                       => Tone.Info
 
                 val note: Block.Note = Notes.of(code, from, from + length, style)
-                val message: Text = diagnostic.message.trim
+                val message: Text = Frames.unscoped(diagnostic.message).trim
                 val several: Boolean = message.contains(t"\n")
                 val shown: Block.Note =
                   if several then note else note.copy(caption = Inline.text(message))

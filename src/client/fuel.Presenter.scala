@@ -100,7 +100,26 @@ object Presenter:
           Problem.Unreadable
 
         case (presentation: Presentation, problems: List[Block] @unchecked) =>
+          val unstyled: List[Block] = presentation.style.lay(Nil): (style: Presentation.Style) =>
+            if readText(sibling(path, style.file)).present then Nil
+            else List(Presentation.unstyled(path, style))
+
+          val unscripted: List[Block] = presentation.script.lay(Nil): (script: Presentation.Script) =>
+            if readText(sibling(path, script.file)).present then Nil
+            else List(Presentation.unscripted(path, script))
+
+          val unfixed: List[Block] = presentation.fixture.lay(Nil): (fixture: Presentation.Fixture) =>
+            if readText(sibling(path, fixture.file)).present then Nil
+            else List(Presentation.unfixed(path, fixture))
+
+          val unseen: List[Block] = Presentation.videos(presentation).bind: (file: Text, line: Int) =>
+            if onDisk(sibling(path, file)) then Nil else List(Presentation.unseen(path, line, file))
+
           (transcript(path, presentation, said): @unchecked) match
+            case _ if !unstyled.nil || !unscripted.nil || !unseen.nil || !unfixed.nil =>
+              print(problems + unstyled + unscripted + unseen + unfixed)
+              Problem.Unreadable
+
             case unread: Block =>
               print(problems + List(unread))
               Problem.Unreadable
@@ -260,9 +279,20 @@ object Presenter:
   :   (Block, List[Block]) =
 
     def build(checker: Checker): (Block, List[Block]) =
-      val scala = Blocks.scala(checker, path, config.session)
+      // The presentation's fixture, where it names one which can be read: its path and text.
+      val fixture: Optional[(Text, Text)] = presentation.fixture.let: (fixture: Presentation.Fixture) =>
+        val file: Text = sibling(path, fixture.file)
+        readText(file).let { (text: Text) => (file, text) }
+
+      val scala = Blocks.scala(checker, path, config.session, fixture)
       val tables: Tables = Tables(path)
-      val deck: Block = Presentation.deck(presentation, scala, Linker.none, tables)
+      // An image in a slide's Markdown which is an SVG file, by a path relative to the
+      // presentation's, is drawn in the text as an icon; one which cannot be read is a link.
+      def icon(destination: Text): Optional[Text] =
+        if !destination.ends(t".svg") then Unset
+        else readText(sibling(path, destination)).let(Presentation.drawing(_))
+
+      val deck: Block = Presentation.deck(presentation, scala, Linker.none, tables, icon)
       (deck, scala.problems + tables.problems)
 
     val checked: Boolean = !config.classpath.nil && config.classpath.all(onDisk(_))
@@ -280,8 +310,81 @@ object Presenter:
     // On a stage: the deck alone, filling the window and scaled to it.
     Interface(Inline.text(title), List(panel), hints = Hints(pyrocosm.hints.web.Stage))
 
-  // A frontend serving the interface on the port, which `run` serves until `stop`. Vouched
-  // pure, as the dashboard's is: it outlives the invocation which starts it.
-  def frontend(port: Int)(using Monitor, Probate): pyrocosm.WebFrontend =
+  // A file named in a presentation, at `path`: beside it, unless it is named from the root.
+  private def sibling(path: Text, file: Text): Text =
+    val segments: List[Text] = path.cut(t"/")
+    if file.starts(t"/") then file else t"${segments.keep(segments.size - 1).join(t"/")}/$file"
+
+  // The stylesheet the presentation at `path` names, as its text; nothing, where it names none
+  // or cannot be read, which `prepare` reports.
+  def styles(path: Text): Optional[Text] =
+    readText(path).let: (text: Text) =>
+      Presentation.read(path, text) match
+        case (presentation: Presentation, _) =>
+          presentation.style.let { (style: Presentation.Style) => readText(sibling(path, style.file)) }
+
+        case _ =>
+          Unset
+
+  // The script the presentation at `path` names, as its text, likewise.
+  def scripts(path: Text): Optional[Text] =
+    readText(path).let: (text: Text) =>
+      Presentation.read(path, text) match
+        case (presentation: Presentation, _) =>
+          presentation.script.let { (script: Presentation.Script) => readText(sibling(path, script.file)) }
+
+        case _ =>
+          Unset
+
+  // The videos the presentation at `path` shows: the path its page asks for each by, with the
+  // file it is.
+  def media(path: Text): List[(Text, Text)] =
+    readText(path).lay(Nil): (text: Text) =>
+      Presentation.read(path, text) match
+        case (presentation: Presentation, _) =>
+          Presentation.videos(presentation).map: (file: Text, _: Int) =>
+            (t"/${Presentation.address(presentation, file)}", sibling(path, file))
+
+        case _ =>
+          Nil
+
+  // The media type of a video, by its file's name.
+  def mediaType(file: Text): Text =
+    if file.ends(t".webm") then t"video/webm"
+    else if file.ends(t".mp4") || file.ends(t".m4v") then t"video/mp4"
+    else if file.ends(t".mov") then t"video/quicktime"
+    else if file.ends(t".ogv") then t"video/ogg"
+    else t"application/octet-stream"
+
+  // A request for one of the videos, answered with its file as it then is; any other is not
+  // the presentation's to answer.
+  def served(media: List[(Text, Text)], target: Text): Optional[Http.Response] =
+    import dysasymptotics.linearAccess
+    val asked: Text = target.cut(t"?").head
+
+    media.filter(_(0) == asked).at(Prim).let: (_: Text, file: Text) =>
+      safely(file.as[Path on Linux]).let(pyrocosm.Filing.data(_)).let: (data: Data) =>
+        Http.Ok
+          ( List(Http.Header(t"content-type", mediaType(file)), Http.Header(t"cache-control", t"no-cache")),
+            Http.Body.Fixed(data) )
+
+  // A frontend serving the interface on the port, which `run` serves until `stop`, its pages
+  // linking the presentation's own stylesheet after Pyrocosm's, and running its own script
+  // after Pyrocosm's, where it has them, and its videos served at the paths its pages ask for
+  // them by. Vouched pure, as the dashboard's is: it outlives the invocation which starts it.
+  def frontend
+    ( port:    Int,
+      styles:  Optional[Text]     = Unset,
+      scripts: Optional[Text]     = Unset,
+      media:   List[(Text, Text)] = Nil )
+    ( using Monitor, Probate )
+  :   pyrocosm.WebFrontend =
+
     import webserverErrorPages.minimalErrorPage
-    scala.caps.unsafe.unsafeAssumePure(pyrocosm.WebFrontend(port))
+
+    scala.caps.unsafe.unsafeAssumePure:
+      pyrocosm.WebFrontend
+        ( port,
+          fallback = (request: Http.Request) => served(media, request.target),
+          styles   = styles,
+          scripts  = scripts )
