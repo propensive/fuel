@@ -67,7 +67,7 @@ object Dashboard:
         List(Block.Notice(Tone.Warning, Inline.text(Phrases.query()), message))
 
       case query: Query =>
-        val outcome: Search.Outcome = apis.search(query, terms)
+        val outcome: Search.Outcome = apis.search(query, terms, ApiPages.shown)
         ApiPages.search(apis, text, outcome, Resolver(api, scope, Unset, apis), scope, locale)
 
   // Where the documents on `port` are found.
@@ -243,9 +243,15 @@ final class Dashboard(audience: Audience = Audience()):
         val tokens = Query.tokens(text, apis.vocabulary)
         Control.Field.Decoration(tokens, completions, false, version = version)
 
+      // The navigation marks the page shown, and no search is one: from one search to the next
+      // it is as it was, and is not drawn again to find that out at every keystroke.
+      val searching: Boolean = selected match
+        case Target.Search(_) => true
+        case _                => false
+
       selected = if text.trim == t"" then first else Target.Search(text)
       show()
-      refresh()
+      if !searching || text.trim == t"" then refresh()
 
     case Event.Submitted(Dashboard.searchInput, text) =>
       search.decoration() = Control.Field.Decoration()

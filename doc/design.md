@@ -515,6 +515,21 @@ and is read whole from the configuration, as Pyrocosm reads `serve` and `port`.
   the words which bring a state are a link to the `id` of its slide or frame, `[words](@id)`.
   The transcript must cue every state with an id, once and in order (`Presentation.cohere`),
   and a presentation is not shown with a transcript which does not.
+  `fuel record` makes a video of a presentation timed by a recording (`Recorder`): the deck is
+  served as `present` serves it, and opened in Chrome's headless shell (`Browser`, a pinned
+  Chrome for Testing release fetched into `~/.cache/fuel/chrome`, driven over the DevTools
+  protocol), each frame taken as a screenshot and piped as PNG to ffmpeg (the aligner
+  environment's), which encodes VP9 with the recording as Opus, in WebM. The frames are
+  stepped, not filmed: a script injected before the page's own replaces its timers, its
+  animation frames and `performance.now` with a clock which moves only when told, and pauses
+  each animation the page starts (`document.getAnimations()`), setting its time from that
+  clock; so the conductor's schedule, a slide's fade and an animation's step are all drawn at
+  the frame's exact instant, and two recordings are the same frames. Chrome's own virtual time
+  was tried first and is not used: timers follow it, but an animation follows it only under
+  begin-frame control, which Chrome does not have on macOS, where a fade ran on the real clock
+  and a screenshot taken during one could hang. Because the clock stands at zero until the
+  first frame, the conductor's first instant is the video's, and Pyrocosm's deck needed no
+  way to be held and started.
 
 ### Decisions
 

@@ -65,16 +65,27 @@ case class Apis(all: List[Api]):
   // A search of every format's API, Scala's hits first: each format answers for itself, and
   // what one has to say of the query is kept only where it found something, or — when none
   // did — is Scala's.
-  def search(query: Query, glossary: Glossary = Glossary.none): Search.Outcome =
-    val outcomes: List[Search.Outcome] =
-      all.filter(!_.entities.nil).map(_.search(query, glossary))
+  // The glossary is the same whichever format is asked, so the first alone is asked of it; and
+  // of a search with a `limit`, each format finds no more than it, as do they all together.
+  def search(query: Query, glossary: Glossary = Glossary.none, limit: Optional[Int] = Unset)
+  :   Search.Outcome =
+
+    val searched: List[Api] = all.filter(!_.entities.nil)
+
+    val outcomes: List[Search.Outcome] = searched match
+      case first :: more =>
+        first.search(query, glossary, limit) :: more.map(_.search(query, Glossary.none, limit))
+
+      case Nil =>
+        Nil
 
     val found: List[Search.Outcome] = outcomes.filter(!_.hits.nil)
     val saying: List[Search.Outcome] =
       if found.nil then outcomes.keep(1) else found
 
     Search.Outcome
-      ( outcomes.bind(_.hits),
+      ( limit.lay(outcomes.bind(_.hits)) { limit => outcomes.bind(_.hits).keep(limit) },
+        outcomes.fold(0)(_ + _.count),
         saying.bind(_.notices).distinct,
         outcomes.bind(_.terms).distinct )
 

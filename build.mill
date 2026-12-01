@@ -151,7 +151,6 @@ object settings:
     "cosmopolite-core",          // Locale and Polyglot: Fuel's own words, in each language
     "yossarian-core",            // Pty: a run fragment's output, as a terminal shows it
     "kaleidoscope-core",         // Glob
-    "gossamer-lexicon",          // Lexicon: fuzzy name search
     "acyclicity-core",           // Dag.layered: the type-hierarchy figure
     "vacuous-core",
     "eucalyptus-core")           // logging.silentLogging

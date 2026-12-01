@@ -59,6 +59,7 @@ object DaemonFailed extends Status(6, t"the daemon failed while carrying out the
 object Misaligned extends Status(8, t"the transcript and its alignment do not correspond")
 object Unaligned extends Status(9, t"the aligner could not be installed or run on the recording")
 object Incoherent extends Status(10, t"the transcript does not cue the presentation's states, each once and in order")
+object Unrecorded extends Status(11, t"the presentation could not be recorded")
 object SyncFailed extends Status(7, t"the issues of an attached tracker could not be fetched")
 
 // What ends an invocation which a failure escaped: an `Error`, such as the daemon running out of
@@ -85,6 +86,9 @@ object ui:
   val Compile = Subcommand("compile", "compile the configured directories of Markdown documents")
   val Show    = Subcommand("show", "render one document in the terminal")
   val Present = Subcommand("present", "show a presentation's slides in a browser until Ctrl+C")
+
+  val Record  =
+    Subcommand("record", "record a video of a presentation played to a recording of its transcript")
 
   val Search  =
     Subcommand("search", "search the compiled API by name, kind, package, result or parameter type")
@@ -186,6 +190,30 @@ object ui:
         false,
         Nil,
         "the Markdown file of what is said, which cues the presentation's states as `[words](@id)`, and is checked against them" )
+
+  val Video =
+    Flag[Text]
+      ( "video",
+        false,
+        Nil,
+        "the WebM file a presentation is recorded to (beside the presentation, with its name, unless said)" )
+
+  val Size =
+    Flag[Text]
+      ( "size", false, Nil, "the size of a recorded presentation's video, as 1920x1080, which it is unless said" )
+
+  val Rate =
+    Flag[Text]
+      ( "rate", false, Nil, "the frames a second of a recorded presentation's video (60 unless said)" )
+
+  val Mode =
+    Flag[Text]
+      ( "mode", false, Nil, "whether a presentation is recorded in its light colours or its dark ones (light or dark)" )
+
+  val RecordBrowser =
+    Setting[Text]
+      ( t"recordBrowser",
+        t"the Chrome or Chromium `fuel record` records in, in place of the headless shell it fetches" )
 
   val PresentPort =
     Setting[Text](t"presentPort", t"the port `fuel present` serves on (8061 by default)")
@@ -307,6 +335,106 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
             Out.println(t"fuel: $label usage: $form")
             Tool.UsageError
 
+    // `fuel record <file> --transcript <file> --align <recording>`: a video of the
+    // presentation, played to the times the recording says its transcript, with the recording
+    // as its sound.
+    case ui.Record() :: rest =>
+      val config: Workspace.Config = Workspace.load(directory)
+      ui.Align()
+      ui.Said()
+      ui.Spoken()
+      ui.Video()
+      ui.Size()
+      ui.Rate()
+      ui.Mode()
+
+      val words: List[Text] = rest.map(_())
+
+      val operand: Optional[Text] = words.indexed.filter: (word: Text, index: Ordinal) =>
+        val flags: List[Text] =
+          List
+            ( t"--align", t"--alignment", t"--transcript", t"--language", t"--video", t"--size",
+              t"--rate", t"--mode" )
+
+        val valued: Boolean = before(words, index).lay(false)(flags.has(_))
+        !word.starts(t"-") && !valued
+
+      . head.let(_(0))
+
+      val browser: Optional[Text] = ui.RecordBrowser() match
+        case text: Text => absolute(directory, text)
+        case _          => Unset
+
+      execute:
+        given Stdio = summon[Invocation].stdio
+        given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
+
+        val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
+        val said: Optional[Text] = ui.Said.value.let(absolute(directory, _))
+        val language: Optional[Text] = ui.Spoken.value
+        val size: Optional[Recorder.Size] = ui.Size.value.lay(Recorder.standard)(Recorder.size(_))
+        val mode: Optional[Text] = ui.Mode.value.let(_.lower)
+
+        val rate: Optional[Int] = ui.Rate.value.lay[Optional[Int]](Recorder.rate): (rate: Text) =>
+          safely(rate.as[Int]).let { (rate: Int) => if rate >= 1 && rate <= 120 then rate else Unset }
+
+        type Outcome =
+          Exit | Tool.UsageError.type | NoDocument.type | Misaligned.type | Unaligned.type |
+            Incoherent.type | Unrecorded.type
+
+        def misused: Outcome =
+          val form: Text = t"fuel record <file> --transcript <file> --align <recording> [--video <file.webm>] [--size 1920x1080] [--rate 60] [--mode light|dark] [--language <language>]"
+          Out.println(t"fuel: ${usage(9).label} usage: $form")
+          Tool.UsageError
+
+        def unrecorded(failure: Recorder.Failure): Outcome =
+          val lines: List[Text] = failure.message.cut(t"\n")
+          Out.println(t"fuel: ${Recorder.bolt(failure.variant).label} ${lines.head.or(t"")}")
+          lines.skip(1).each { (line: Text) => Out.println(t"fuel: $line") }
+          Unrecorded
+
+        val sound: Boolean = mode.lay(true) { (mode: Text) => mode == t"light" || mode == t"dark" }
+
+        (operand, align, said, size, rate) match
+          case (operand: Text, align: Text, said: Text, size: Recorder.Size, rate: Int) if sound =>
+            if !onDisk(align) || !Aligner.isAudio(align)
+            then unrecorded(Recorder.Failure(1, t"$align is not a recording, which is the sound of the video"))
+            else
+              val path: Text = absolute(directory, operand)
+              val output: Text = ui.Video.value.lay(Recorder.named(path))(absolute(directory, _))
+
+              Presenter.prepare(config, path, width, true, align, said, language) match
+                case Presenter.Problem.Unreadable => NoDocument
+                case Presenter.Problem.Incoherent => Incoherent
+                case Presenter.Problem.Misaligned => Misaligned
+                case Presenter.Problem.Unaligned  => Unaligned
+
+                case (title: Text, deck: Block) =>
+                  // Served only for the browser which records it, on a port which is free.
+                  // It is served as `fuel present` serves it: with its own stylesheet, script
+                  // and videos.
+                  val port: Int = Recorder.port()
+
+                  val frontend: pyrocosm.WebFrontend =
+                    Presenter.frontend
+                      ( port, Presenter.styles(path), Presenter.scripts(path), Presenter.media(path) )
+
+                  async(frontend.run(Presenter.interface(title, deck))((_: pyrocosm.Event) => ()))
+                  val url: Text = t"http://localhost:${port.show}/"
+                  val result = Recorder.record(url, align, output, size, rate, mode, browser)
+                  frontend.stop()
+
+                  result match
+                    case failure: Recorder.Failure =>
+                      unrecorded(failure)
+
+                    case _ =>
+                      Out.println(t"fuel: recorded $title to $output")
+                      Exit.Ok
+
+          case _ =>
+            misused
+
     // `fuel transcript <file> <transcript>`: a transcript of a presentation, set to the
     // terminal's width, and checked against the presentation's states.
     case ui.Transcript() :: rest =>
@@ -347,7 +475,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       ambient
         ( Fuel.usage
             ( List
-                ( ui.Compile, ui.Show, ui.Search, ui.Present, ui.Transcript, ui.Sync ) ) )
+                ( ui.Compile, ui.Show, ui.Search, ui.Present, ui.Record, ui.Transcript, ui.Sync ) ) )
 
 // Compiles every configured directory into the daemon's corpus, which the dashboard shows, and
 // reports a line per section and a line per file that could not be read.
@@ -1412,8 +1540,9 @@ private def absent(location: Block.Location, text: Text, variant: Int): Block =
 
 // The code of a command line which was not understood, `↯/f.27.5.<variant>`: of `fuel present`
 // (1); of `fuel sync`, without a repository (4) or with nothing attached (5); and of
-// `fuel transcript` (6), `fuel show` (7) and `fuel search` (8) without what they take. The
-// second and the third were of `fuel translate`, and are no longer raised.
+// `fuel transcript` (6), `fuel show` (7) and `fuel search` (8) without what they take; and of
+// `fuel record` (9). The second and the third were of `fuel translate`, and are no longer
+// raised.
 private def usage(variant: Int): fulminate.Bolt =
   FuelBolts(FuelBolts.client, FuelBolts.usage, variant)
 

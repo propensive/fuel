@@ -1332,6 +1332,98 @@ item []:
                       List(t"mfa", t"align"), List(t"/p/corpus", t"english_mfa", t"english_mfa", t"/p/out"), false, true,
                       t"/c/fuel/mfa/root" ))
 
+      test(m"the browser's archive is named from the JVM's platform, and unknown ones are not"):
+        ( Browser.platform(t"Mac OS X", t"aarch64"), Browser.platform(t"Mac OS X", t"x86_64"),
+          Browser.platform(t"Linux", t"amd64"), Browser.platform(t"Linux", t"aarch64"),
+          Browser.platform(t"Windows 11", t"amd64"), Browser.platform(t"Linux", t"riscv64"),
+          Browser.archiveUrl(t"linux64").ends(t"/${Browser.version}/linux64/chrome-headless-shell-linux64.zip") )
+
+      . assert(_ == (t"mac-arm64", t"mac-x64", t"linux64", t"linux-arm64", Unset, Unset, true))
+
+      test(m"the browser is started with a profile and a size, listening for DevTools on a port of its own"):
+        val command: List[Text] = Browser.launchCommand(t"/c/chrome/shell", t"/tmp/profile", 1280, 720)
+
+        ( command.head, command.has(t"--remote-debugging-port=0"), command.has(t"--user-data-dir=/tmp/profile"),
+          command.has(t"--window-size=1280,720"), command.has(t"--force-device-scale-factor=1"),
+          Browser.Home(t"/c/chrome").binary == t"/c/chrome/${Browser.version}/chrome-headless-shell" )
+
+      . assert(_ == (t"/c/chrome/shell", true, true, true, true, true))
+
+      test(m"the browser's address is read from the line which says it, and from no other"):
+        ( Browser.address(t"DevTools listening on ws://127.0.0.1:9222/devtools/browser/abc"),
+          Browser.address(t"[1130/220000.0:ERROR:x.cc] DevTools listening on nothing") )
+
+      . assert(_ == (t"ws://127.0.0.1:9222/devtools/browser/abc", Unset))
+
+      test(m"a DevTools message quotes its strings, and an answer's fields and value are read from it"):
+        val answer: Text = t"""{"id":7,"result":{"result":{"type":"string","value":"a \\"b\\""}}}"""
+        val thrown: Text = t"""{"id":8,"result":{"result":{"type":"object"},"exceptionDetails":{"text":"no"}}}"""
+
+        ( Browser.Session.quoted(t"a \"b\"\n\\c\u0001"),
+          Browser.Session.field(t"""{"id":3,"result":{"data":"iVBORw0KGgo="}}""", t"data"),
+          Browser.Session.field(t"""{"id":3,"result":{}}""", t"data"),
+          Browser.Session.value(answer), Browser.Session.value(thrown),
+          Browser.Session.value(t"""{"id":9,"result":{"result":{"type":"number","value":4}}}""") )
+
+      . assert(_ == (t""""a \\"b\\"\\n\\\\c\\u0001"""", t"iVBORw0KGgo=", Unset, t"a \"b\"", Unset, Unset))
+
+      test(m"an archive's files are unpacked without its own directory, and none which would climb out"):
+        val bytes = java.io.ByteArrayOutputStream()
+        val zip = java.util.zip.ZipOutputStream(bytes)
+
+        def put(name: String, content: String): Unit =
+          zip.putNextEntry(java.util.zip.ZipEntry(name))
+          zip.write(content.getBytes("UTF-8"))
+          zip.closeEntry()
+
+        zip.putNextEntry(java.util.zip.ZipEntry("shell-linux64/"))
+        zip.closeEntry()
+        put("shell-linux64/chrome-headless-shell", "binary")
+        put("shell-linux64/locales/en.pak", "pak")
+        put("shell-linux64/../../escape", "no")
+        zip.close()
+
+        Browser.entries(bytes.toByteArray.nn.asInstanceOf[Data]).map: (name: Text, data: Data) =>
+          (name, data.length)
+
+      . assert(_ == List((t"chrome-headless-shell", 6), (t"locales/en.pak", 3)))
+
+      test(m"a video's size is two even numbers, and its frames last as long as its sound"):
+        ( Recorder.size(t"1920x1080"), Recorder.size(t"1280X720"), Recorder.size(t"1921x1080"),
+          Recorder.size(t"wide"), Recorder.size(t"8x8"),
+          Recorder.frames(14.387, 60), Recorder.frames(2.0, 30), Recorder.frames(0.0, 60),
+          Recorder.time(90, 60), Recorder.time(1, 30) < 33.34 )
+
+      . assert(_ == ( Recorder.Size(1920, 1080), Recorder.Size(1280, 720), Unset, Unset, Unset, 864, 60, 1,
+                      1500.0, true ))
+
+      test(m"a presentation's video is named beside it, unless it is said where"):
+        ( Recorder.named(t"/talks/2026/fuel.tel"), Recorder.named(t"/talks/slides"),
+          Recorder.named(t"/talks/a.b.tel") )
+
+      . assert(_ == (t"/talks/2026/fuel.webm", t"/talks/slides.webm", t"/talks/a.b.webm"))
+
+      test(m"the encoder's commands read the frames from the standard input, with the recording as their sound"):
+        val home: Aligner.Home = Aligner.Home(t"/c/fuel/mfa")
+        val encode: List[Text] = Recorder.encodeCommand(home, t"/p/talk.wav", t"/p/talk.webm", 60)
+        val line: Text = encode.join(t" ")
+
+        ( encode.head, line.contains(t" -framerate 60 "), line.contains(t" -i - -i /p/talk.wav "),
+          encode.has(t"libvpx-vp9"), encode.has(t"libopus"), encode.reverse.head,
+          Recorder.probeCommand(home, t"/p/talk.wav").head, Recorder.probeCommand(home, t"/p/talk.wav").reverse.head,
+          Recorder.installCommand(home).keep(2), Recorder.installCommand(home).reverse.head )
+
+      . assert(_ == ( t"/c/fuel/mfa/env/bin/ffmpeg", true, true, true, true, t"/p/talk.webm",
+                      t"/c/fuel/mfa/env/bin/ffprobe", t"/p/talk.wav",
+                      List(t"/c/fuel/mfa/bin/micromamba", t"install"), t"ffmpeg" ))
+
+      test(m"the clock's script takes the page's timers, its frames and its time, and hides the deck's controls"):
+        List(t"window.setTimeout =", t"window.requestAnimationFrame =", t"performance.now =",
+             t"document.getAnimations()", t"window.fuelClock =", t".pyro-deck-controls")
+        . filter(!Recorder.clock.contains(_))
+
+      . assert(_ == Nil)
+
       val script: Text =
         t"# Opening\n\nWelcome, [now](@intro) we *begin*.\n\n- And [this\n  is](@next) it.\n"
 
@@ -3920,6 +4012,167 @@ class Counter extends caps.Mutable:
           ((monotonic() - start).value < 2.0, count > 1000)
 
         . assert(_ == (true, true))
+
+      // What the index answers is what looking at everything would: each is checked against
+      // the plain way of finding it.
+      suite(m"Index"):
+        import caseSensitivity.caseInsensitive
+        import proximities.levenshteinProximity
+
+        val searched: List[Api.Entity] =
+          full.entities.values.filter { entity => !entity.hidden && !entity.isParameter }
+
+        def found(text: Text): Set[Text] = full.search(query(text)).hits.map(_.entity.key).to[Set]
+
+        // The entities of the names and keywords the fewest edits from a word, of two or fewer.
+        def nearest(word: Text): Set[Text] =
+          def words(entity: Api.Entity): List[Text] =
+            entity.name :: entity.doc.lay(Nil)(_.keywords.map(_.lower))
+
+          def edits(entity: Api.Entity): Int =
+            words(entity).map(word.proximity(_)).fold(9)(_.min(_))
+
+          val least: Int = full.entities.values.map(edits).fold(9)(_.min(_))
+
+          if least > 2 then Set()
+          else searched.filter(edits(_) == least).filter(!_.declarations.nil).map(_.key).to[Set]
+
+        test(m"a name finds the entities the fewest edits from it"):
+          List(t"Lis", t"mapp", t"map", t"MAP", t"parse", t"Doc", t"shpae", t"xyzzyq", t"x", t"fo")
+          . filter { word => found(word) != nearest(word) }
+
+        . assert(_ == Nil)
+
+        test(m"a backticked name finds the entities of exactly that name"):
+          (found(t"`parse`"), found(t"`Parse`"))
+
+        . assert: (lower, upper) =>
+            lower == searched.filter(_.name == t"parse").map(_.key).to[Set] &&
+              upper == searched.filter(_.name == t"Parse").map(_.key).to[Set]
+
+        // The declarations of everything at or within a package, counted one at a time.
+        def within(pkg: Text): Int =
+          searched.filter: entity =>
+            val path: Text = entity.key.sub(t"#", t".")
+            path == pkg || path.starts(t"$pkg.")
+
+          . map(_.declarations.size).fold(0)(_ + _)
+
+        test(m"a package finds everything within it, and nothing beside it"):
+          List
+            ( t"sample", t"sample.Doc", t"scala.collection", t"scala.collection.immutable.List",
+              t"sca" )
+          . filter { pkg => full.search(query(t"/$pkg")).count != within(pkg) }
+
+        . assert(_ == Nil)
+
+        test(m"a kind, a form and a modifier find what has them"):
+          def count(text: Text): Int = full.search(query(text)).count
+          def declared(admits: Api.Declaration => Boolean): Int =
+            searched.bind(_.declarations).filter(admits).size
+
+          ( count(t"def") == declared(_.kind == Kind.Def),
+            count(t"val") == declared(_.kind == Kind.Val),
+            count(t"#") == declared(_.kind.isType),
+            count(t".") == declared(!_.kind.isType),
+            count(t"def #") )
+
+        . assert(_ == (true, true, true, true, 0))
+
+        test(m"a limit keeps the first hits, and counts them all"):
+          val asked: List[Text] =
+            List(t"def", t"map", t"+Any", t"/scala.collection val", t"-Nothing", t"pars")
+
+          asked.filter: text =>
+            val all: Search.Outcome = full.search(query(text))
+            val some: Search.Outcome = full.search(query(text), Glossary.none, 100)
+
+            some.hits != all.hits.keep(100) || some.count != all.hits.size ||
+              all.count != some.count
+
+        . assert(_ == Nil)
+
+        test(m"hits are the exactly named, then the project's own, each in the order of keys"):
+          List(t"map", t"parse", t"+String", t"/sample").filter: text =>
+            val hits: List[Search.Hit] = full.search(query(text)).hits
+            def rank(hit: Search.Hit): Int =
+              (if hit.exact then 0 else 2) + (if hit.entity.own then 0 else 1)
+
+            hits != hits.order(rank) || hits.group(rank).values.exists: group =>
+              group.map(_.entity.key) != group.map(_.entity.key).sort
+
+        . assert(_ == Nil)
+
+        // The names which begin with a stem, in any case: those which begin with it as it is
+        // written first, each part in order, and the first twenty of them.
+        def beginning(stem: Text, names: List[Text]): List[Text] =
+          val sorted: List[Text] = names.filter(_.lower.starts(stem.lower)).sort
+          (sorted.filter(_.starts(stem)) + sorted.filter(!_.starts(stem))).keep(20)
+
+        def completed(text: Text): List[Text] =
+          full.search.completions(text, text.length).filter(_.kind != t"keyword").map(_.name)
+
+        val names: List[Text] = full.byName.keys.to[List]
+
+        test(m"a stem is completed by the names which begin with it, as it is written first"):
+          List(t"m", t"M", t"ma", t"Map", t"lis", t"LIS", t"par", t"zzzz", t"_").filter: stem =>
+            completed(stem) != beginning(stem, names)
+
+        . assert(_ == Nil)
+
+        test(m"after a slash a stem is completed by packages and objects, after a plus by types"):
+          def container(entity: Api.Entity): Boolean =
+            entity.isPackage || entity.definition.let(_.kind == Kind.Object).or(false)
+
+          val containers: List[Text] =
+            names.filter { name => full.byName.at(name).or(Nil).exists(container) }
+
+          ( List(t"s", t"sca", t"S", t"co").filter: stem =>
+              completed(t"/$stem") != beginning(stem, containers),
+            completed(t"+Lis").has(t"List"),
+            completed(t"+Any").has(t"Any"),
+            completed(t"-Int").has(t"Int") )
+
+        . assert(_ == (Nil, true, true, true))
+
+        test(m"the types beneath and above a type are walked as they are listed"):
+          val lattice: Lattice = full.lattice
+
+          def walked(walk: (Int => Unit) => Unit): List[Int] =
+            val seen: java.util.ArrayList[Integer] = java.util.ArrayList()
+            walk { id => seen.add(Integer.valueOf(id)) }
+            List.range(0, seen.size).map(seen.get(_).nn.intValue)
+
+          List
+            ( t"scala.Any", t"scala.Matchable", t"scala.AnyRef", t"java.lang.Object",
+              t"scala.AnyVal", t"scala.Nothing", t"scala.Null", t"scala.Int", t"sample.Doc",
+              t"sample.Shape", t"scala.collection.immutable.List", t"java.lang.String" )
+          . filter: key =>
+              val id: Int = lattice.id(key).or(-1)
+
+              id < 0 || walked(lattice.eachBeneath(id)) != lattice.beneath(id) ||
+                walked(lattice.eachAbove(id)) != lattice.above(id)
+
+        . assert(_ == Nil)
+
+        test(m"the page of a search says how many it found, and that it shows the first of them"):
+          val page: Text =
+            fuel.Dashboard.searchPage(t"def", Apis.of(full), Phrases.english, Glossary.none)
+            . toString.tt
+
+          val count: Int = full.search(query(t"def")).count
+          (count > 100, page.contains(t"$count results for "), page.contains(t"the first 100 are"))
+
+        . assert(_ == (true, true, true))
+
+        test(m"a search of everything is answered at once, however much there is"):
+          val asked: Query = query(t"def")
+          List.range(0, 20).each { _ => full.search(asked, Glossary.none, 100) }
+          val start: Instant over Monotonic = monotonic()
+          List.range(0, 50).each { _ => full.search(asked, Glossary.none, 100) }
+          (monotonic() - start).value < 0.5
+
+        . assert(_ == true)
 
     suite(m"Reporting"):
       val text: Text = t"# Title\n\nSee [the guide](other.md) here.\n\n```scala\nval x = 1\n"

@@ -245,7 +245,7 @@ object ApiPages:
   :   List[Block] =
 
     given Locale[Phrases.Spoken] = locale
-    val count: Int = outcome.hits.size
+    val count: Int = outcome.count
     val drawn: List[Search.Hit] = outcome.hits.keep(shown)
 
     val summary: Text = Phrases.resultsFor(count)()
