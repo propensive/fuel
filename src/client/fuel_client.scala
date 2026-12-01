@@ -372,7 +372,14 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
         val said: Optional[Text] = ui.Said.value.let(absolute(directory, _))
         val language: Optional[Text] = ui.Spoken.value
-        val size: Optional[Recorder.Size] = ui.Size.value.lay(Recorder.standard)(Recorder.size(_))
+        // The video's size is what `--size` says; else the size the presentation says its
+        // slides are, where that is one a video can be; else the standard one.
+        val own: Optional[Recorder.Size] =
+          operand.let(absolute(directory, _)).let(Presenter.size(_)).let: (width: Int, height: Int) =>
+            Recorder.size(t"${width.show}x${height.show}")
+
+        val size: Optional[Recorder.Size] =
+          ui.Size.value.lay(own.or(Recorder.standard))(Recorder.size(_))
         val mode: Optional[Text] = ui.Mode.value.let(_.lower)
 
         val rate: Optional[Int] = ui.Rate.value.lay[Optional[Int]](Recorder.rate): (rate: Text) =>

@@ -261,8 +261,8 @@ next moves what stays and fades what arrives and departs, as a fence's `frame`s 
 whose code has `frame`s of its own is an animation alone. A frame which says `errors show` is meant not
 to compile, and shows what the compiler says of it, as a fence's frame does; one which says
 `errors ignore` is not compiled at all, and is highlighted alone, as suits code part-way
-through being written; and one which says `errors none` must compile, and shows a tick (`✓`)
-where the error of the frame before it was, as suits the frame which puts a mistake right. An example of a
+through being written; and one which says `errors none` must compile, and says so beneath
+its last line, `Compilation successful`, as suits the frame which puts a mistake right. An example of a
 mistake is written so, and not as a slide of its own, since a slide joined to its neighbours as
 a frame does not keep what its `syntax` says of errors. Code is compiled as `fuel show`
 compiles a document, against the configured classpath where there is one, and what it reports is
@@ -403,6 +403,38 @@ colours arrive when the typing is done, with its marks. `typed` on the `syntax` 
 every frame of the animation typed, and on a slide which is a frame of a run, that slide. A
 fence's frames in a document may be typed too. Under `--autoplay`, a typed step is started as
 long before its time as its typing takes, as any step is.
+
+### Speed
+
+A presentation's steps take the time Pyrocosm gives them: a second or so for a move, the time
+of its keypresses for a typed change. A top-level `speed` plays them all faster or slower:
+
+```
+title  Checked literals, in brief
+speed  2
+```
+
+At `speed 2` every move, fade, keypress and change of slide takes half its time, which suits a
+short video; a swept frame, which is as quick as it should be, keeps its own. It does not change when a step lands under `--autoplay`, which the
+transcript's cues decide: each step starts later, and takes less time to arrive. A video on a
+slide plays at its own speed. A `speed` which is not a number more than 0 is a fault, and the
+usual speed is kept.
+
+### Size
+
+A presentation's slides are 16 by 9, fitted to the window. A top-level `size` gives them
+another shape, by a width and a height:
+
+```
+title  Checked literals, in brief
+size  1080x1920
+```
+
+The slides then have that shape, fitted to the window as before, so `1080x1920` is a slide for
+a screen held upright. `fuel record` makes its video that size, unless `--size` says another.
+Text keeps its size against the slide's width, so a line of code which fits a slide of 16 by 9
+fits an upright one too, smaller. A `size` which is not a width and a height is a fault, and
+the usual shape is kept.
 
 ### Swept changes
 

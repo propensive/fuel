@@ -67,8 +67,8 @@ import pyrocosm.{Block, Inline}
 //                                 # frame which is not so marked; `errors ignore`: the
 //                                 # frame is not compiled, as one part-way through being
 //                                 # written is not, and is highlighted alone; `errors none`:
-//                                 # the frame compiles, and says so with a tick where the
-//                                 # error of the frame before it was
+//                                 # the frame compiles, and says so beneath its last line,
+//                                 # `Compilation successful`
 //   autoplay                      # play when shown; `loop` to start again at the end
 //   restart                       # in a session, a fresh one begins at this fragment
 //   typecheck                     # how far the compiler goes: `parse` (syntax alone),
@@ -133,7 +133,7 @@ object Preamble:
       swept:         Boolean            = false )
 
   // `None` is a frame's alone: it must compile, as one which says nothing must, and is
-  // shown to have done so, by a tick where the error of the frame before it was.
+  // shown to have done so, by the words `Compilation successful` beneath its last line.
   enum Errors:
     case Fail, Show, Ignore, None
 

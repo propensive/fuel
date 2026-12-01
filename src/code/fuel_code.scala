@@ -675,7 +675,7 @@ object Embedding:
         run:      Boolean = false )
     :   List[Block] =
 
-      val staged: List[(List[Block.Line], Block.Slide.Detail, Optional[Int], Boolean)] =
+      val staged: List[(List[Block.Line], Block.Slide.Detail, Boolean)] =
         frames.indexed.map: (frame: Preamble.Frame, index: Ordinal) =>
           val code: Text = frame.code.or(t"")
           val own: Text = frame.language.or(language)
@@ -752,10 +752,7 @@ object Embedding:
                 else if frame.swept || preamble.swept then Block.Transition.Kind.Sweep
                 else Block.Transition.Kind.Morph )
 
-          // Where this frame's first error is, if it shows any; and whether it is sound: one
-          // which says `errors none`, and compiled without error.
-          val failed: Optional[Int] = failures.head.let(_.line)
-
+          // Whether the frame is sound: one which says `errors none`, and compiled without error.
           val sound: Boolean = frame.errors == Preamble.Errors.None && checked && scala &&
             ( highlighted match
                 case source: SourceCode =>
@@ -764,21 +761,17 @@ object Embedding:
                 case _ =>
                   false )
 
-          (frameLines, detail, failed, sound)
+          (frameLines, detail, sound)
 
-      // A frame which is sound has a tick beneath the line the frame before it has its error
-      // on, where that frame shows one, so that the tick takes the error's place; and else
-      // beneath its last line.
+      // A frame which is sound says so beneath its last line, `Compilation successful`: after
+      // the code, where a reader looks for what was made of it, wherever an error before it was.
       val built: List[(List[Block.Line], Block.Slide.Detail)] =
-        staged.indexed.map: (entry, index: Ordinal) =>
-          val (frameLines, detail, _, sound) = entry
-
+        staged.map: (frameLines, detail, sound) =>
           if !sound then (frameLines, detail) else
-            val final0: Int = (frameLines.size - 1).max(0)
-            val before: Optional[Int] = staged.keep(index.n0).reverse.head.let(_(2))
-            val line: Int = before.lay(final0)(_.min(final0))
-            val tick = Block.Note(line, 0, 0, Block.Note.Style.Sound, Inline.text(t"✓"))
-            (frameLines, detail.copy(notes = tick :: detail.notes))
+            val line: Int = (frameLines.size - 1).max(0)
+            val said: List[Inline] = Inline.text(t"Compilation successful")
+            val note = Block.Note(line, 0, 0, Block.Note.Style.Sound, said)
+            (frameLines, detail.copy(notes = note :: detail.notes))
 
       val last: Optional[Preamble.Frame] = frames.reverse.seek: (frame: Preamble.Frame) =>
         frame.language.or(language) == t"scala" &&
