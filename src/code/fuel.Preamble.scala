@@ -117,6 +117,8 @@ object Preamble:
   // presentation's transcript says when it arrives. A frame which is `typed` is arrived at by
   // typing: the change from the frame before is made a keypress at a time, behind a cursor,
   // as an editor's user would make it, where it would otherwise be made by moving its tokens.
+  // A frame which is `swept` takes the place of the frame before it at once, from left to
+  // right, in a quarter of a second: for a frame which follows closely on the last.
   case class Frame
     ( code:          Optional[Text],
       label:         List[Inline]       = Nil,
@@ -127,7 +129,8 @@ object Preamble:
       substitutions: List[Substitution] = Nil,
       errors:        Errors             = Errors.Fail,
       id:            Optional[Text]     = Unset,
-      typed:         Boolean            = false )
+      typed:         Boolean            = false,
+      swept:         Boolean            = false )
 
   // `None` is a frame's alone: it must compile, as one which says nothing must, and is
   // shown to have done so, by a tick where the error of the frame before it was.
@@ -245,7 +248,8 @@ object Preamble:
                 case t"none"   => Errors.None
                 case _         => Errors.Fail,
               named(child(node, t"id").or(node.primaryAtom)),
-              !node.fields(t"typed").to[List].nil )
+              !node.fields(t"typed").to[List].nil,
+              !node.fields(t"swept").to[List].nil )
 
       val frames: List[Frame] = framesOf(tel)
 
@@ -290,7 +294,8 @@ object Preamble:
           atoms(t"path").head,
           substitutions(tel),
           alternatives,
-          flag(t"typed") )
+          flag(t"typed"),
+          flag(t"swept") )
 
 case class Preamble
   ( context:  Optional[Text],
@@ -309,7 +314,8 @@ case class Preamble
     path:     Optional[Text]       = Unset,
     substitutions: List[Preamble.Substitution] = Nil,
     alternatives:  List[Preamble.Alternative]  = Nil,
-    typed:         Boolean                     = false ):
+    typed:         Boolean                     = false,
+    swept:         Boolean                     = false ):
 
   def scalaContext: Optional[harlequin.Scala.Context] = context match
     case t"term" => harlequin.Scala.Context.Term

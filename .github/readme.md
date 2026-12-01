@@ -343,6 +343,21 @@ slide's code, and is not shown. It holds what the slides' code needs but should 
 import or a given, as a document's fixture does; it is compiled where the configuration says
 `session`. A fixture which cannot be read fails the presentation, at the line which names it.
 
+### An icon in a slide's text
+
+An image in a slide's Markdown which is an SVG file, by a path relative to the presentation's,
+is drawn in the text as an icon: as large as the text, and of its colour, so a logo of one
+colour suits it.
+
+```
+slide
+  markdown
+      ![GitHub](logos/github.svg) github.com/propensive/soundness
+```
+
+What the image is called describes the icon to a reader who cannot see it. An image which is
+not an SVG file, or cannot be read, is a link to it, as an image in a document is.
+
 ### A video on a slide
 
 A slide may show a video, with `video` and the path of its file, relative to the
@@ -377,14 +392,35 @@ slide
           val id = uuid"7a0c2f5e-1b6d-4c3a-9e8f-2d4b6a8c0e1f"
 ```
 
-What the two frames share is kept: the lines which are in both, and, on a line which changes,
-what it begins and ends with. What is between is erased and typed again, and a line which goes
-or comes is erased or typed whole. While it is typed, a character keeps the colour it had, and
+What the two frames share is kept, character by character and across lines: what they begin
+and end with, and, of what is between, the longest runs they have in common. Only what differs
+is erased and typed, so a line which is indented, or has another put before it, is not typed
+again. While it is typed, a character keeps the colour it had, and
 one typed into a token which keeps characters of another colour takes theirs: the frame's own
 colours arrive when the typing is done, with its marks. `typed` on the `syntax` itself makes
 every frame of the animation typed, and on a slide which is a frame of a run, that slide. A
 fence's frames in a document may be typed too. Under `--autoplay`, a typed step is started as
 long before its time as its typing takes, as any step is.
+
+### Swept changes
+
+A step which moves its tokens takes a second or more, and a typed one as long as its typing.
+Where the frames follow one another more closely than that, as where each is cued by a word
+or two of a list, a frame may say `swept`: it takes the place of the frame before it at once,
+from left to right, in a quarter of a second, marks and all. `swept` on the `syntax` itself
+makes every frame of the animation swept; a frame which is both `typed` and `swept` is typed.
+
+```
+slide
+  syntax scala
+    frame text
+      code
+          val name = t"Viola"
+    frame address
+      swept
+      code
+          val site = url"https://illyria.example.com/court"
+```
 
 ### The transcript
 

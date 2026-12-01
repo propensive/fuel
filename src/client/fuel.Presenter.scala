@@ -286,7 +286,13 @@ object Presenter:
 
       val scala = Blocks.scala(checker, path, config.session, fixture)
       val tables: Tables = Tables(path)
-      val deck: Block = Presentation.deck(presentation, scala, Linker.none, tables)
+      // An image in a slide's Markdown which is an SVG file, by a path relative to the
+      // presentation's, is drawn in the text as an icon; one which cannot be read is a link.
+      def icon(destination: Text): Optional[Text] =
+        if !destination.ends(t".svg") then Unset
+        else readText(sibling(path, destination)).let(Presentation.drawing(_))
+
+      val deck: Block = Presentation.deck(presentation, scala, Linker.none, tables, icon)
       (deck, scala.problems + tables.problems)
 
     val checked: Boolean = !config.classpath.nil && config.classpath.all(onDisk(_))

@@ -1499,6 +1499,32 @@ item []:
 
       . assert(_ == List(2, Unset))
 
+      test(m"an image in a slide's Markdown which the presentation has the drawing of is an icon"):
+        val text: Text = t"slide\n  markdown\n      ![GitHub](logos/github.svg) and ![other](other.png)\n"
+        val drawn: Text = t"<svg viewBox=\"0 0 1 1\"><path d=\"M0 0\"/></svg>"
+        def icon(destination: Text): Optional[Text] = if destination == t"logos/github.svg" then drawn else Unset
+
+        read(text).let: (presentation: Presentation, _: List[Block]) =>
+          Checking.session(classpath, Nil): (checker: Checker) =>
+            val scala = Blocks.scala(checker, t"talk.tel")
+
+            Presentation.deck(presentation, scala, Linker.none, icons = icon) match
+              case Block.Deck(Block.Leaf(Block.Paragraph(content) :: _) :: _, _) =>
+                content.bind:
+                  case Inline.Icon(source, alt) => List((source, alt))
+                  case _                        => Nil
+
+              case _ =>
+                Nil
+
+      . assert(_ == List((t"<svg viewBox=\"0 0 1 1\"><path d=\"M0 0\"/></svg>", t"GitHub")))
+
+      test(m"the drawing of an SVG file is its svg element, without what the file begins with"):
+        ( Presentation.drawing(t"<?xml version=\"1.0\"?>\n<!-- a logo -->\n<svg a=\"1\"><g/></svg>\n"),
+          Presentation.drawing(t"not a drawing") )
+
+      . assert(_ == (t"<svg a=\"1\"><g/></svg>", Unset))
+
       test(m"a presentation names a fixture of its own, which is no fault"):
         read(t"title  Talk\nfixture  talk.scala\nslide\n  markdown\n      a\n").let:
           (presentation: Presentation, problems: List[Block]) =>
@@ -1537,6 +1563,21 @@ item []:
         (kinds, read(text).lay(-1)(_(1).size))
 
       . assert(_ == (List(Block.Transition.Kind.Edit, Block.Transition.Kind.Morph), 0))
+
+      test(m"a frame which is swept is arrived at by a sweep"):
+        def frame(body: Text, flag: Text): Text = t"    frame\n$flag      code\n          $body\n"
+
+        val text: Text =
+          t"slide\n  syntax scala\n" + frame(t"val a = 1", t"") + frame(t"val b = 2", t"      swept\n") +
+            frame(t"val c = 3", t"")
+
+        val kinds: List[Block.Transition.Kind] = leaves(text).bind(_.content).bind:
+          case code: Block.Code => code.animation.lay(Nil)(_.transitions.map(_.kind))
+          case _                => Nil
+
+        (kinds, read(text).lay(-1)(_(1).size))
+
+      . assert(_ == (List(Block.Transition.Kind.Sweep, Block.Transition.Kind.Morph), 0))
 
       test(m"a slide of a run which is typed is a frame arrived at by an edit"):
         val run: Text =

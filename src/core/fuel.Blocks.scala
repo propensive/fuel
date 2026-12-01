@@ -121,7 +121,8 @@ object Blocks:
   final class Context
     ( val linker:   Linker,
       val page:     Optional[Page] = Unset,
-      val glossary: Glossary       = Glossary.none ):
+      val glossary: Glossary       = Glossary.none,
+      val icons:    Text -> Optional[Text] = _ => Unset ):
 
     private var references0: List[Linkage] = Nil
     private var anchors0: List[Text] = Nil
@@ -175,6 +176,13 @@ object Blocks:
 
       override def heading(level: Int, content: List[Inline], line: Int): Block =
         Block.Heading(level, content, context.anchor(slug(plain(content))))
+
+      // An image the context has the drawing of — a presentation's, of an SVG file beside it —
+      // is an icon in the text, as large as the text and of its colour, described by what the
+      // image is called; any other is a link to it, as it is without this hook.
+      override def image(destination: Text, content: List[Inline], line: Int): Inline =
+        context.icons(destination).lay(super.image(destination, content, line)): (drawing: Text) =>
+          Inline.Icon(drawing, plain(content))
 
   def of(markdown: Markdown of Layout, embeddings: List[Embedding], context: Context): List[Block] =
     Markdowns.convert(markdown, context.hooks(embeddings))

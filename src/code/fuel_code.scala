@@ -747,7 +747,9 @@ object Embedding:
                 failures + notes(code, preamble.marks + frame.marks),
                 // A frame which is typed, or any frame of a fragment which is, is arrived at
                 // by an edit.
+                // One which is swept, likewise, takes the last one's place at once.
                 if frame.typed || preamble.typed then Block.Transition.Kind.Edit
+                else if frame.swept || preamble.swept then Block.Transition.Kind.Sweep
                 else Block.Transition.Kind.Morph )
 
           // Where this frame's first error is, if it shows any; and whether it is sound: one

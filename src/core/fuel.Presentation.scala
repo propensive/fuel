@@ -345,7 +345,8 @@ object Presentation:
     ( presentation: Presentation,
       scala:        Embedding.ScalaCode,
       linker:       Linker,
-      tables: Tables = Tables(t"") )
+      tables: Tables = Tables(t""),
+      icons:  Text -> Optional[Text] = _ => Unset )
   :   Block =
 
     val embeddings: List[Embedding] = List(scala, Embedding.JavaCode, tables)
@@ -359,7 +360,7 @@ object Presentation:
 
     def blocks(part: Part, line: Int): List[Block] = part match
       case Part.Prose(markdown) =>
-        Blocks.of(Parser.parse(markdown), embeddings, linker)
+        Blocks.of(Parser.parse(markdown), embeddings, Blocks.Context(linker, icons = icons))
 
       case code: Part.Code =>
         scala.embedWith(info(code.language), code.preamble, code.code, line)
@@ -375,7 +376,7 @@ object Presentation:
       val label: List[Inline] = code.label.lay(Nil)(Blocks.inline(_, linker))
       Preamble.Frame
         ( code.code, label, code.hold, code.at, Unset, code.preamble.marks,
-          typed = code.preamble.typed )
+          typed = code.preamble.typed, swept = code.preamble.swept )
 
     // A run of slides as one fragment: the first's preamble, its marks given to its frame, and
     // a frame for each.
@@ -497,6 +498,13 @@ object Presentation:
   // That a video which a slide of a presentation, at `path`, shows could not be read.
   def unseen(path: Text, line: Int, file: Text): Block =
     failure(path, line, t"The video `$file` could not be read.", 12)
+
+  // The drawing of an SVG file, as an icon in a slide's text is given it: its `<svg>` element,
+  // without what comes before it in the file, an XML declaration or a comment. Nothing, where
+  // the text has no such element.
+  def drawing(svg: Text): Optional[Text] =
+    val parts: List[Text] = svg.cut(t"<svg")
+    if parts.size < 2 then Unset else t"<svg${parts.skip(1).join(t"<svg")}".trim
 
   // The videos a presentation shows: each file once, as it is written, with the line of the
   // first slide which shows it.
