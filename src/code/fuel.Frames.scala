@@ -50,7 +50,7 @@ object Frames:
   def caption(message: Text): Text =
     val lines: List[Text] = unscoped(message).trim.cut(t"\n").map(_.trim)
 
-    val own: Optional[Ordinal] = lines.where(_.starts(t"[↯/"))
+    val own: Optional[Ordinal] = lines.where(_.starts(t"↯/"))
     val from: List[Text] = own.lay(lines) { (index: Ordinal) => lines.skip(index.n0) }
     val end: Optional[Ordinal] = from.where { (line: Text) => line == t"" || line.ends(t":") }
     val paragraph: List[Text] = end.lay(from) { (index: Ordinal) => from.keep(index.n0) }

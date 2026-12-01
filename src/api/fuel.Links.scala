@@ -158,7 +158,7 @@ object Links:
 
       . protect:
         supervise:
-          val task = async(answer(url))
+          val task = async(relent(answer(url)))
 
           recover:
             case error: Async.Error =>

@@ -1510,9 +1510,10 @@ private def before(words: List[Text], index: Ordinal): Optional[Text] =
 // compiler fails not only with exceptions but with errors — an `AssertionError` of its own, a
 // `StackOverflowError` deep in a type, a `LinkageError` from the classpath it is given — and
 // contingency's `safely` and `recover` see exceptions alone, so this is the one place which
-// catches every `Throwable` (a gap in Soundness, which has no handler for errors).
+// catches every throwable a process can survive (`Survivable`): not an interrupt, a `boundary`'s
+// break or an exhausted heap.
 def sheltered[result](block: => result)(fallback: Throwable => result): result =
-  try block catch case error: Throwable => fallback(error)
+  try block catch case Survivable(error) => fallback(error)
 
 // A failure, as the JVM describes it: its class and its message. A `Throwable` has no
 // `Showable`, so its own description is the one there is.
