@@ -161,7 +161,8 @@ object Compilation:
   // is the same. A translated heading keeps the anchor of the heading it translates, so a
   // link to a place in a document means the same in every language. Each document's problems
   // are its own: those the text it was written in has too — in the passages nobody has
-  // translated, which are that text's — are not said again.
+  // translated, which are that text's — are not said again. The regime's `progress` is told
+  // of each document as it is read, with the document as the language reads it.
   def translated(corpus: Corpus, checker: Checker, regime: Regime): Corpus =
     def anchored(doc: Doc, definitive: Doc): Doc =
       def anchors(blocks: List[Block]): List[Optional[Text]] =
@@ -193,7 +194,8 @@ object Compilation:
     val sections: List[Corpus.Section] = corpus.sections.map: (section: Corpus.Section) =>
       val docs: List[Doc] = section.docs.map: (doc: Doc) =>
         val path: Text = t"${section.root}/${doc.path}"
-        complete.library.text(path).lay(doc): (text: Text) =>
+
+        val read: Doc = complete.library.text(path).lay(doc): (text: Text) =>
           if doc.text == text then doc else
             val parsed: Doc =
               Doc.parse
@@ -205,6 +207,9 @@ object Compilation:
 
             val read: Doc = anchored(parsed, doc)
             read.copy(problems = novel(read.problems, doc.problems))
+
+        complete.progress(doc.path, read)
+        read
 
       section.copy(docs = docs, skipped = Nil)
 

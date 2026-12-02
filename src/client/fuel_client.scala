@@ -654,6 +654,8 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
     val jars: Int = config.classpath.filter(_.ends(t".jar")).size
     progress.plan(Phase.Documents, documents)
     progress.plan(Phase.Links, 1)
+    // Each language a corpus is translated into reads every document of it.
+    config.tongues.each { (tongue: Text) => progress.plan(Phase.Reading(tongue), documents) }
 
     if !config.classpath.nil && missing.nil then
       progress.plan(Phase.Jars, jars)
@@ -744,21 +746,29 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
           library = config.library )
 
     // The documents as a language reads them, each compiled from the language's own text of
-    // it, with what is wrong with that text and not with the text it was written in.
+    // it, with what is wrong with that text and not with the text it was written in. Each is
+    // counted as it is read, and its problems said then, as a document's are when it is
+    // compiled from the text it was written in: a document the language has no text of its
+    // own for is that document, whose problems have been said.
     def readIn(written: Corpus, tongue: Text, checker: Checker, regime: Compilation.Regime)
     :   Corpus =
 
-      val read: Corpus =
-        Compilation.translated
-          ( written, checker,
-            regime.copy(glossary = terms(tongue), library = config.library(tongue)) )
-
-      val theirs: List[Doc] = read.sections.bind(_.docs)
       val ours: List[Doc] = written.sections.bind(_.docs)
 
-      theirs.filter { (doc: Doc) => !ours.exists(_ eq doc) }.each: (doc: Doc) =>
-        progress.reports(doc.problems.map(config.attributed(_, tongue)))
+      val read: Corpus =
+        Compilation.translated
+          ( written,
+            checker,
+            regime.copy
+              ( glossary = terms(tongue),
+                library  = config.library(tongue),
+                progress = (path: Text, doc: Doc) =>
+                  if !ours.exists(_ eq doc)
+                  then progress.reports(doc.problems.map(config.attributed(_, tongue)))
 
+                  progress.step(Phase.Reading(tongue)) ) )
+
+      progress.finish(Phase.Reading(tongue))
       read
 
     // The API first, since the documents link to it: the sources compiled and saved, their
