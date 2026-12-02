@@ -65,8 +65,8 @@ record Frame
       it is shown with links to it, as `[words](@id)`, to say when it arrives. A frame which
       says `errors show` is meant not to compile, and shows what the compiler says of it; one
       which says `errors ignore` is not compiled at all, as code part-way through being
-      written is not; and one which says `errors none` must compile, and shows a tick where
-      the error of the frame before it was.
+      written is not; and one which says `errors none` must compile, and says so
+      beneath its last line, `Compilation successful`.
   field id String optional
   field code String optional
   field label String optional
@@ -118,6 +118,8 @@ select Part
 document
   field title String optional
   field fixture String optional
+  field speed String optional
+  field size String optional
   field style String optional
   field script String optional
   field slide Slide optional repeatable

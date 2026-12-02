@@ -326,6 +326,13 @@ object Presenter:
         case _ =>
           Unset
 
+  // The size the presentation at `path` says its slides are, where it says one.
+  def size(path: Text): Optional[(Int, Int)] =
+    readText(path).let: (text: Text) =>
+      Presentation.read(path, text) match
+        case (presentation: Presentation, _) => presentation.size
+        case _                               => Unset
+
   // The script the presentation at `path` names, as its text, likewise.
   def scripts(path: Text): Optional[Text] =
     readText(path).let: (text: Text) =>

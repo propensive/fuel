@@ -46,6 +46,8 @@ import pyrocosm.{Block, Inline, Tone}
 //   style  talk.css               # a stylesheet of its own, a file beside this one
 //   script  talk.js               # a script of its own, likewise
 //   fixture  talk.scala           # code compiled before the first slide's, and not shown
+//   speed  2                      # how fast its steps are played: twice as fast as usual
+//   size  1080x1920               # the size of its slides, which gives them their shape
 //   slide
 //     markdown
 //         # Effects, gently
@@ -152,7 +154,9 @@ object Presentation:
   // state (5); a state with an id which the transcript does not cue (6); a state cued twice,
   // or out of its order (7); a cue which is not in what is said (8); a transcript which
   // cannot be read (9); a stylesheet which cannot be read (10); a script which cannot be
-  // read (11); a video which cannot be read (12); and a fixture which cannot be read (13).
+  // read (11); a video which cannot be read (12); a fixture which cannot be read (13); a
+  // speed which is not a number more than nothing (14); and a size which is not a width and
+  // a height (15).
   private def bolt(variant: Int): fulminate.Bolt =
     FuelBolts(FuelBolts.core, FuelBolts.presentation, variant)
 
@@ -168,7 +172,7 @@ object Presentation:
         case 1 =>
           if last == t"transcript"
           then t"A presentation does not name its transcript, which is given beside it: `fuel present <file> --transcript <transcript>`."
-          else t"A presentation has a `title`, a `style`, a `script`, a `fixture` and `slide`s, but not `$last`."
+          else t"A presentation has a `title`, a `style`, a `script`, a `fixture`, a `speed`, a `size` and `slide`s, but not `$last`."
 
         case 2 =>
           if last == t"code"
@@ -330,7 +334,26 @@ object Presentation:
         tel.field(t"fixture").let(_.atomTexts.to[List].join(t" ").trim).let: (file: Text) =>
           if file == t"" then Unset else Fixture(file, Compounds.line(tel, List(t"fixture")))
 
-      (Presentation(named, slides, style, script, fixture), problems.reverse)
+      // How fast the presentation's steps are played: a number more than nothing, where it
+      // says one. What is not such a number is a problem, and the usual speed is kept.
+      val speed: Optional[Double] =
+        tel.field(t"speed").let(_.atomTexts.to[List].join(t" ").trim).let: (written: Text) =>
+          safely(written.as[Double]).let { (speed: Double) => if speed > 0.0 then speed else Unset }.or:
+            val message: Text = t"A presentation's `speed` is a number more than 0, as `speed 2`, and not `$written`."
+            report(Compounds.line(tel, List(t"speed")), message, 14)
+            Unset
+
+      // The size of the presentation's slides, as `1080x1920`: two whole numbers more than
+      // nothing, its width and its height. It gives the slides their shape, and a recording of
+      // them its size. What is not so written is a problem, and the usual shape is kept.
+      val size: Optional[(Int, Int)] =
+        tel.field(t"size").let(_.atomTexts.to[List].join(t" ").trim).let: (written: Text) =>
+          Presentation.size(written).or:
+            val message: Text = t"A presentation's `size` is its width and height, as `size 1080x1920`, and not `$written`."
+            report(Compounds.line(tel, List(t"size")), message, 15)
+            Unset
+
+      (Presentation(named, slides, style, script, fixture, speed, size), problems.reverse)
 
   // A slide's parts as blocks, numbered nowhere, since a slide is not a file.
   private def unnumbered(blocks: List[Block]): List[Block] = blocks.map:
@@ -411,7 +434,10 @@ object Presentation:
       case _ =>
         Nil
 
-    Block.Deck(recur(presentation.slides))
+    val aspect: Double = presentation.size.lay(16.0/9.0): (width: Int, height: Int) =>
+      width.toDouble/height
+
+    Block.Deck(recur(presentation.slides), pace = presentation.speed.or(1.0), aspect = aspect)
 
   // The steps a deck is stepped through: on each slide, the frames after the first of its
   // last animated block, which the deck steps before it moves on; and the move to each slide
@@ -505,6 +531,17 @@ object Presentation:
   def drawing(svg: Text): Optional[Text] =
     val parts: List[Text] = svg.cut(t"<svg")
     if parts.size < 2 then Unset else t"<svg${parts.skip(1).join(t"<svg")}".trim
+
+  // A size as it is written, `1080x1920`: its width and its height, each a whole number more
+  // than nothing; nothing, for what is not so written.
+  def size(written: Text): Optional[(Int, Int)] =
+    written.lower.cut(t"x") match
+      case List(width, height) =>
+        safely((width.trim.as[Int], height.trim.as[Int])).let: (width: Int, height: Int) =>
+          if width > 0 && height > 0 then (width, height) else Unset
+
+      case _ =>
+        Unset
 
   // The videos a presentation shows: each file once, as it is written, with the line of the
   // first slide which shows it.
@@ -623,4 +660,6 @@ case class Presentation
     slides: List[Presentation.Slide],
     style:  Optional[Presentation.Style]  = Unset,
     script: Optional[Presentation.Script] = Unset,
-    fixture: Optional[Presentation.Fixture] = Unset )
+    fixture: Optional[Presentation.Fixture] = Unset,
+    speed:  Optional[Double] = Unset,
+    size:   Optional[(Int, Int)] = Unset )

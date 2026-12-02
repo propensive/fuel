@@ -458,7 +458,7 @@ error oops
 
       . assert(_ == 1)
 
-      test(m"a frame marked errors none which compiles has a tick where the error before it was"):
+      test(m"a frame marked errors none which compiles says so beneath its last line"):
         val text: Text =
           t"```scala fuel\nframe\n  errors show\n  code\n      val a = 1\n      val n: Int = \"oops\"\n      val b = 2\n" +
             t"frame\n  errors none\n  code\n      val a = 1\n      val n: Int = 1\n      val b = 2\n##\n```\n"
@@ -478,9 +478,9 @@ error oops
             case _ =>
               Unset
 
-      . assert(_ == (0, List(Nil, List((1, t"✓")))))
+      . assert(_ == (0, List(Nil, List((2, t"Compilation successful")))))
 
-      test(m"a frame marked errors none which does not compile is a problem, and has no tick"):
+      test(m"a frame marked errors none which does not compile is a problem, and does not say it compiled"):
         val text: Text =
           t"```scala fuel\nframe\n  code\n      val n: Int = 1\n" +
             t"frame\n  errors none\n  code\n      val n: Int = \"oops\"\n##\n```\n"
@@ -1026,7 +1026,7 @@ slide
           val scala = Embedding.ScalaCode(Checker.tokenized, t"talk.tel")
 
           Presentation.deck(presentation, scala, Linker.none) match
-            case Block.Deck(leaves, _) => leaves
+            case Block.Deck(leaves, _, _, _) => leaves
             case _                  => Nil
 
       test(m"a presentation is its title and its slides, each with its parts"):
@@ -1601,7 +1601,7 @@ item []:
             val scala = Blocks.scala(checker, t"talk.tel")
 
             Presentation.deck(presentation, scala, Linker.none, icons = icon) match
-              case Block.Deck(Block.Leaf(Block.Paragraph(content) :: _) :: _, _) =>
+              case Block.Deck(Block.Leaf(Block.Paragraph(content) :: _) :: _, _, _, _) =>
                 content.bind:
                   case Inline.Icon(source, alt) => List((source, alt))
                   case _                        => Nil
@@ -1616,6 +1616,24 @@ item []:
           Presentation.drawing(t"not a drawing") )
 
       . assert(_ == (t"<svg a=\"1\"><g/></svg>", Unset))
+
+      test(m"a presentation's speed is a number more than nothing, and else a fault"):
+        def speed(written: Text): (Optional[Double], Int) =
+          read(t"title  Talk\nspeed  $written\nslide\n  markdown\n      a\n").lay((Unset, -1)):
+            (presentation: Presentation, problems: List[Block]) => (presentation.speed, problems.size)
+
+        (speed(t"2"), speed(t"0.5"), speed(t"fast"), speed(t"0"))
+
+      . assert(_ == ((2.0, 0), (0.5, 0), (Unset, 1), (Unset, 1)))
+
+      test(m"a presentation's size is a width and a height, and else a fault"):
+        def size(written: Text): (Optional[(Int, Int)], Int) =
+          read(t"title  Talk\nsize  $written\nslide\n  markdown\n      a\n").lay((Unset, -1)):
+            (presentation: Presentation, problems: List[Block]) => (presentation.size, problems.size)
+
+        (size(t"1080x1920"), size(t"1080"), size(t"0x10"))
+
+      . assert(_ == (((1080, 1920), 0), (Unset, 1), (Unset, 1)))
 
       test(m"a presentation names a fixture of its own, which is no fault"):
         read(t"title  Talk\nfixture  talk.scala\nslide\n  markdown\n      a\n").let:
