@@ -39,7 +39,9 @@ import pyrocosm.{Block, Board, Boards}
 
 // What a compile has done against what it has to do, and where its problems go. The work is
 // counted in units of fixed weight — a dependency jar walked, the sources built, their output
-// inspected, the overlays merged, a page rendered, a document compiled, the links checked — and
+// inspected, the overlays merged, a page rendered, a document compiled, a document read in each
+// language it is translated into (which costs little where its code is the same, and is
+// counted so that the gauge moves while a language is read), the links checked — and
 // the gauge is the weight done over the weight planned, the caption the phase in hand; a count
 // not known until a phase begins (the pages, until the API is built) is guessed until it is.
 // A problem goes to the board as it is found, where there is one, or straight to the terminal,
@@ -48,6 +50,7 @@ import pyrocosm.{Block, Board, Boards}
 object Progress:
   enum Phase:
     case Jars, Build, Inspect, Overlays, Pages, Documents, Links
+    case Reading(tongue: Text)
 
     def weight: Int = this match
       case Jars      => 3
@@ -57,6 +60,7 @@ object Progress:
       case Pages     => 1
       case Documents => 3
       case Links     => 1
+      case Reading(_) => 1
 
     def caption: Text = this match
       case Jars      => t"Reading the dependencies"
@@ -66,6 +70,7 @@ object Progress:
       case Pages     => t"Rendering the API pages"
       case Documents => t"Compiling the documents"
       case Links     => t"Checking the links"
+      case Reading(tongue) => t"Reading the documents in $tongue"
 
 final class Progress(board: Optional[Board], width: Int)(using Stdio):
   import Progress.Phase

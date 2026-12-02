@@ -4344,6 +4344,24 @@ class Counter extends caps.Mutable:
 
       . assert(_ == (0.0, 43L, 1.0, true))
 
+      // A language's reading of two documents is a phase of its own, of a third the weight of
+      // their compiling, which is done before it: six of eight, then seven, then all.
+      test(m"each language a corpus is read in is a phase, counted by its documents"):
+        import stdios.fileDescriptorStdio
+        import termcapDefinitions.basicTermcap
+        val progress: Progress = Progress(Unset, 80)
+        val french: Progress.Phase = Progress.Phase.Reading(t"fr")
+        progress.plan(Progress.Phase.Documents, 2)
+        progress.plan(french, 2)
+        progress.step(Progress.Phase.Documents, 2)
+        val compiled: Double = progress.fraction
+        progress.step(french)
+        val half: Double = progress.fraction
+        progress.finish(french)
+        (compiled, half, progress.fraction, french.caption)
+
+      . assert(_ == (0.75, 0.875, 1.0, t"Reading the documents in fr"))
+
     suite(m"Overlays"):
       val overlay: Text = t"""base sample
 import scala
@@ -6355,6 +6373,26 @@ entry .Channel
           read.doc(t"guide", t"other.md").lay(false) { doc => written.doc(t"guide", t"other.md").lay(false)(_ eq doc) } )
 
       . assert(_ == (t"Getting started", t"Pour commencer", List(t"getting-started"), true))
+
+      // `intro.md` has French of its own, and `other.md` has none: each is counted once, the
+      // second as the document it was written as.
+      test(m"each document is counted as a language reads it, translated or not"):
+        val depot: Depot = opened(stored())
+        val root: Text = t"${depot.root}/guide"
+        val regime: Compilation.Regime = Compilation.Regime(library = depot.library())
+        val written: Corpus = Compilation.corpus(List(root), Checker.tokenized, regime)
+        val ours: List[Doc] = written.sections.bind(_.docs)
+        var read: List[(Text, Boolean)] = Nil
+
+        val french: Compilation.Regime =
+          regime.copy
+            ( library  = depot.library(t"fr"),
+              progress = (path: Text, doc: Doc) => read = (path, ours.exists(_ eq doc)) :: read )
+
+        Compilation.translated(written, Checker.tokenized, french)
+        read.reverse
+
+      . assert(_ == List((t"intro.md", false), (t"other.md", true)))
 
       test(m"a problem a language's text has is its own, and one the original has is not said again"):
         val table: Text = t"```tabular\ncolumn  Planet\n```\n"
