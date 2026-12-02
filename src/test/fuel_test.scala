@@ -1773,6 +1773,7 @@ item []:
 
         def context: Optional[dotty.tools.dotc.core.Contexts.Context] = inner.context
         def compiles: Boolean = inner.compiles
+        def compilations: Int = inner.compilations
 
       def document(b: Text, prose: Text = t""): Text =
         t"# Fragments\n\n${prose}Some prose.\n\n```scala\nval a = 1\n```\n\nMore prose.\n\n" +
@@ -1825,6 +1826,54 @@ item []:
         twice(document(t"val b = 2"), document(t"val b = 3"), false, t"doc/s4.md")(0)
 
       . assert(_ == 1)
+
+      // Three fences, each of which uses the one before it, as a language reads them: `label`
+      // stands for what a translation changes, which is in no fence's code.
+      def chained(label: Text, b: Text = t"val b = a + 1", c: Text = t"val c = b + 1"): Text =
+        t"# $label\n\n```scala\nval a = 1\n```\n\n$label.\n\n```scala\n$b\n```\n\n```scala\n$c\n```\n"
+
+      // How many times the compiler is asked for each of some texts of one document, read one
+      // after another in one session with nothing kept between them but what the session
+      // keeps, and how many problems each has.
+      def readings(path: Text, texts: List[Text], limit: Int = Checking.runs): List[(Int, Int)] =
+        Checking.session(classpath, Nil, limit): (checker: Checker) =>
+          texts.map: (text: Text) =>
+            val before: Int = checker.compilations
+            val doc: Doc = Doc.parse(path, text, checker, true, Unset, Linker.none, Unset, t"")
+            (checker.compilations - before, doc.problems.size)
+
+      test(m"a document read again in another language is compiled once"):
+        readings(t"doc/m1.md", List(chained(t"Fragments"), chained(t"Fragmente")))
+
+      . assert(_ == List((6, 0), (0, 0)))
+
+      test(m"a fence which another language changes is compiled with those after it"):
+        readings(t"doc/m2.md", List(chained(t"One"), chained(t"Two", b = t"val b = a + 2")))
+
+      . assert(_ == List((6, 0), (4, 0)))
+
+      // The third reading is the first's, and is answered from it; the fourth's last fence is
+      // new, and the compiler holds the second reading's `b`, so the first's is entered again
+      // before the fence is compiled against it.
+      test(m"a fence compiled after another reading's is compiled against its own reading's"):
+        val other: Text = chained(t"Two", b = t"val b = \"two\"", c = t"val c = b.length")
+        val last: Text = chained(t"Four", c = t"val c: Int = b + 2")
+        readings(t"doc/m3.md", List(chained(t"One"), other, chained(t"Three"), last))
+
+      . assert(_ == List((6, 0), (4, 0), (0, 0), (3, 0)))
+
+      // A compiler given a dozen runs is replaced several times in a document of eight fences,
+      // each of which needs the seven before it: those are entered into each new compiler.
+      test(m"a compiler whose runs are spent is replaced, and the units a fence needs entered again"):
+        val fences: List[Text] =
+          List(1, 2, 3, 4, 5, 6, 7).map: (n: Int) =>
+            t"```scala\nval v${(n + 1).show} = v${n.show} + 1\n```\n"
+
+        val text: Text = t"# Fragments\n\n```scala\nval v1 = 1\n```\n\n${fences.join(t"\n")}"
+        val List((asked, problems)) = readings(t"doc/m4.md", List(text), 12): @unchecked
+        (asked > 16, problems)
+
+      . assert(_ == (true, 0))
 
       test(m"a document compiled through a cache has the blocks it has without one"):
         val text: Text = fileText(t"$here/doc/markdown.md")
