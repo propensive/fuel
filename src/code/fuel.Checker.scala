@@ -39,7 +39,7 @@ import dotty.tools.dotc.core.Contexts
 import soundness.*
 
 import ambience.systems.javaBaseSystem
-import pyrocosm.Filing
+import pyrocosm.{Digests, Filing}
 import strategies.throwUnsafely
 
 object Checker:
@@ -54,6 +54,7 @@ object Checker:
     def build(sources: Map[Text, Text], output: Text): List[Compiler.Notice] = Nil
     def context: Optional[Contexts.Context] = Unset
     def compiles: Boolean = false
+    def compilations: Int = 0
 
 // How a Scala fragment is highlighted: at tokenized depth, which needs nothing, or in a warm
 // compiler session on a project's classpath, as far as its `mode` asks — parsed, typechecked
@@ -81,6 +82,10 @@ trait Checker:
   def context: Optional[Contexts.Context]
 
   def compiles: Boolean
+
+  // How many times the compiler has been asked to compile, for this checker: a unit it has
+  // compiled before is answered without asking.
+  def compilations: Int
 
 // One warm session per compile, opened on the configured classpath with the configured
 // options; every fragment of every document is typechecked in it.
@@ -113,6 +118,13 @@ object Checking:
       try executor.submit(callable).nn.get.nn
       catch case error: juc.ExecutionException => throw error.getCause.nn
 
+  // How many runs a compiler is given before a fresh one takes its place. dotc numbers its runs
+  // in sixteen bits of a `Period` and does not stop at the last, 65535: the run after it is
+  // numbered from nothing again, and every symbol the session loaded before it then fails
+  // the compiler's check that it was not made in a later run than this one ("denotation …
+  // invalid in run"). A corpus read in a dozen languages has more runs than that.
+  val runs: Int = 60000
+
   def session[result](classpath: List[Text], options: List[Text])(body: Checker => result)
   :   result =
 
@@ -126,9 +138,77 @@ object Checking:
   def session[result](classpath: LocalClasspath, options: List[Text])(body: Checker => result)
   :   result =
 
-    exclusive(open(classpath, options)(body))
+    session(classpath, options, runs)(body)
 
-  private def open[result](classpath: LocalClasspath, options: List[Text])(body: Checker => result)
+  // A session whose compiler is given `limit` runs, and no more, before a fresh one.
+  def session[result](classpath: LocalClasspath, options: List[Text], limit: Int)
+    ( body: Checker => result )
+  :   result =
+
+    exclusive(open(classpath, options, limit)(body))
+
+  // One warm compiler, as anthology's session is: a base context whose symbol table lasts from
+  // run to run. What it compiled is in its symbol table alone, and is lost with it.
+  private trait Warm:
+    def check(code: Text, mode: Preamble.Mode, context: Optional[harlequin.Scala.Context]): SourceCode
+
+    // The units compiled, each under its name: whether they compiled, what was emitted, by
+    // the path of each classfile, and the compiler's notices.
+    def compile(sources: Map[Text, Text]): (Boolean, Map[Text, Data], List[Compiler.Notice])
+
+    def context: Optional[Contexts.Context]
+
+    // The number of the compiler's next run, which is spent in the asking.
+    def spent: Int
+
+    // Whether anthology has replaced the compiler since this was made, as it does when a
+    // compile crashes: the units entered before are then not in its symbol table.
+    def stale: Boolean
+
+  // A unit entered under a name: its text, the key of that text and of the units it names,
+  // and those units' names.
+  private case class Entry(unit: Text, key: Text, names: List[Text])
+
+  // The names of the objects of a session's fragments (`fuel_<document>_<n>`, as
+  // `Embedding.ScalaCode` names them) in a unit's text, each once, in the order they are first
+  // met; and the one the unit declares. Soundness has nothing which finds every match of a
+  // pattern in a text, so these are the JDK's.
+  private val objects: java.util.regex.Pattern =
+    java.util.regex.Pattern.compile("fuel_[A-Za-z0-9_]+_[0-9]+").nn
+
+  private val declaration: java.util.regex.Pattern =
+    java.util.regex.Pattern.compile("(?m)^object (fuel_[A-Za-z0-9_]+_[0-9]+) \\{").nn
+
+  private def named(code: Text): List[Text] =
+    val matcher: java.util.regex.Matcher = objects.matcher(code.s).nn
+
+    def recur(found: List[Text]): List[Text] =
+      if !matcher.find() then found.reverse else
+        val name: Text = matcher.group().nn.tt
+        recur(if found.has(name) then found else name :: found)
+
+    recur(Nil)
+
+  private def declared(code: Text): Text =
+    val matcher: java.util.regex.Matcher = declaration.matcher(code.s).nn
+    if matcher.find() then matcher.group(1).nn.tt else t""
+
+  // The session is one checker over a succession of warm compilers, which does two things a
+  // compiler alone does not.
+  //
+  // It keeps what it is asked: a unit checked or entered again — the same text, naming units
+  // which are themselves the same — is answered with what the compiler said of it before, and
+  // the compiler is not run. A document read in a second language has, for the most part, the
+  // code it has in the first, so a corpus costs its compiling once however many languages
+  // read it. A unit so answered is not in the compiler's symbol table if another of its name
+  // has been compiled since, or the compiler is a later one; so each unit a compile names is
+  // entered again first, where what the compiler holds under its name is not that unit.
+  //
+  // And it gives each compiler `limit` runs: at the limit a fresh compiler takes its place,
+  // into which a project's own sources are built again, and each unit is entered as a later
+  // compile needs it.
+  private def open[result](classpath: LocalClasspath, options: List[Text], limit: Int)
+    ( body: Checker => result )
   :   result =
 
     given (Compiler.Event is Loggable) = Loggable.silent[Compiler.Event]
@@ -143,7 +223,10 @@ object Checking:
     val scalac: Scalac[3.9, Toolchain.Universe.Classfile] =
       Scalac[3.9](isolated.map { (option: Text) => Scalac.Option[3.9](option) })
 
-    scalac.on(classpath).session:
+    // A warm compiler. anthology lends its session to a block, and holds nothing which is
+    // released when the block ends — the session is memory alone — so this one is vouched
+    // pure, and outlives the block which made it.
+    def warm(): Warm = scalac.on(classpath).session:
       val frontend: Scalac.Session.Frontend = compilation.frontend
       given Scalac.Session.Frontend = frontend
       import highlighting.sessionScala
@@ -161,22 +244,8 @@ object Checking:
             def compiler(): dotty.tools.dotc.Compiler = frontend.compiler
             override def context(): Optional[Contexts.Context] = frontend.context
 
-      // What every entered unit compiled, by the path of its classfile, and the loader which
-      // runs a fragment over it: parent-first over the session's classpath, on which nothing the
-      // session compiles is found; one loader for the session, so that an earlier object's
-      // state outlives its fence, as the compiler's symbol for it does. Units are entered on
-      // the compiler's thread, and a fragment runs on a thread of its own.
-      @scala.caps.unsafe.untrackedCaptures @volatile
-      var entered: Map[Text, Data] = Map()
-
-      lazy val loader: Classloader =
-        val parent: Classloader = classpath.classloader(Classloader.Delegation.Deferential)
-        memory(parent, () => entered)
-
-      // The checker captures the session, which `body` never outlives: it is vouched pure so
-      // that `body` may take a plain `Checker`.
-      val checker: Checker = scala.caps.unsafe.unsafeAssumePure:
-        new Checker:
+      scala.caps.unsafe.unsafeAssumePure:
+        new Warm:
           def check(code: Text, mode: Preamble.Mode, context: Optional[harlequin.Scala.Context])
           :   SourceCode =
 
@@ -195,30 +264,142 @@ object Checking:
               case Preamble.Mode.Compile =>
                 typed(harlequin.Scala.highlight(code, context)(using compiled))
 
-          def enter(name: Text, unit: Text): Boolean =
-            val process = compilation.compile(Map(name -> unit))
+          def compile(sources: Map[Text, Text])
+          :   (Boolean, Map[Text, Data], List[Compiler.Notice]) =
 
-            if process.errors == 0 then
-              process.classfiles.each: (path, data) =>
-                entered = entered + Map(path.encode -> data)
-
-            process.errors == 0
-
-          def run(name: Text): Unit = loader.on(name)
-
-          def build(sources: Map[Text, Text], output: Text): List[Compiler.Notice] =
             val process = compilation.compile(sources)
 
-            process.classfiles.each: (path, data) =>
-              Filing.replace(t"$output/${path.encode}".as[Path on Linux], data)
-              ()
+            val classes: Map[Text, Data] =
+              process.classfiles.to[List].map { (path, data) => (path.encode, data) }.to[Map]
 
-            process.notices
+            (process.errors == 0, classes, process.notices)
 
           def context: Optional[Contexts.Context] = frontend.context
-          def compiles: Boolean = true
+          def spent: Int = frontend.compiler.nextRunId
+          def stale: Boolean = compilation.frontend.compiler ne frontend.compiler
 
-      body(checker)
+    // What the units entered compiled to, by the path of each classfile, and the loader which
+    // runs a fragment over it: parent-first over the session's classpath, on which nothing the
+    // session compiles is found; one loader for the session, whichever its compiler, so that an
+    // earlier object's state outlives its fence. Units are entered on the compiler's thread,
+    // and a fragment runs on a thread of its own.
+    @scala.caps.unsafe.untrackedCaptures @volatile
+    var entered: Map[Text, Data] = Map()
+
+    lazy val loader: Classloader =
+      val parent: Classloader = classpath.classloader(Classloader.Delegation.Deferential)
+      memory(parent, () => entered)
+
+    @scala.caps.unsafe.untrackedCaptures
+    var current: Warm = warm()
+
+    // The unit last entered under each name; the key of the unit the compiler holds under
+    // each, which is nothing once a check has compiled another of the name over it; what the
+    // compiler said of each unit checked, and of each entered, by its key; the project's
+    // sources built, newest first; and how many times the compiler has been asked.
+    @scala.caps.unsafe.untrackedCaptures
+    var units: Map[Text, Entry] = Map()
+
+    @scala.caps.unsafe.untrackedCaptures
+    var held: Map[Text, Text] = Map()
+
+    @scala.caps.unsafe.untrackedCaptures
+    var checks: Map[Text, SourceCode] = Map()
+
+    @scala.caps.unsafe.untrackedCaptures
+    var enters: Map[Text, (Boolean, Map[Text, Data])] = Map()
+
+    @scala.caps.unsafe.untrackedCaptures
+    var built: List[Map[Text, Text]] = Nil
+
+    @scala.caps.unsafe.untrackedCaptures
+    var asked: Int = 0
+
+    // The key of a unit: its text, and the key of each unit it names, as last entered.
+    def keyOf(code: Text, names: List[Text]): Text =
+      Digests.of((code :: names.map { (name: Text) => units.at(name).let(_.key).or(t"") })*)
+
+    // A compiler with runs to spare: a fresh one, with the project's sources built into it,
+    // when this one's are spent, or anthology replaced it beneath us.
+    def room(): Unit =
+      if current.stale || current.spent >= limit then
+        current = warm()
+        held = Map()
+        built.reverse.each { (sources: Map[Text, Text]) => current.compile(sources) }
+
+    // The unit of a name in the compiler, where it compiled and the compiler holds another, or
+    // none: the units it names first, then itself.
+    def restore(name: Text): Unit =
+      units.at(name).let: (entry: Entry) =>
+        val compiles: Boolean = enters.at(entry.key).let(_(0)).or(false)
+
+        if compiles && held.at(name).or(t"") != entry.key then
+          entry.names.each(restore(_))
+          asked += 1
+          val (succeeded, _, _) = current.compile(Map(t"$name.scala" -> entry.unit))
+          held = held + Map(name -> (if succeeded then entry.key else t""))
+
+    // The checker captures the session, which `body` never outlives: it is vouched pure so
+    // that `body` may take a plain `Checker`.
+    val checker: Checker = scala.caps.unsafe.unsafeAssumePure:
+      new Checker:
+        def check(code: Text, mode: Preamble.Mode, context: Optional[harlequin.Scala.Context])
+        :   SourceCode =
+
+          val own: Text = declared(code)
+          val names: List[Text] = named(code).filter(_ != own)
+          val depth: Text = mode.toString.tt
+          val place: Text = context.let(_.toString.tt).or(t"")
+          val key: Text = Digests.of(t"check", depth, place, keyOf(code, names))
+
+          checks.at(key).or:
+            room()
+            names.each(restore(_))
+            asked += 1
+            // The compile defines the object the unit declares, over any the compiler held.
+            if own != t"" then held = held + Map(own -> t"")
+            val source: SourceCode = current.check(code, mode, context)
+            checks = checks + Map(key -> source)
+            source
+
+        def enter(name: Text, unit: Text): Boolean =
+          val own: Text = if name.ends(t".scala") then name.keep(name.length - 6) else name
+          val names: List[Text] = named(unit).filter(_ != own)
+          val key: Text = keyOf(unit, names)
+          units = units + Map(own -> Entry(unit, key, names))
+
+          val (succeeded, classes) =
+            enters.at(key).or:
+              room()
+              names.each(restore(_))
+              asked += 1
+              val (succeeded, classes, _) = current.compile(Map(name -> unit))
+              enters = enters + Map(key -> (succeeded, classes))
+              held = held + Map(own -> (if succeeded then key else t""))
+              (succeeded, classes)
+
+          if succeeded then entered = entered + classes
+          succeeded
+
+        def run(name: Text): Unit = loader.on(name)
+
+        def build(sources: Map[Text, Text], output: Text): List[Compiler.Notice] =
+          room()
+          asked += 1
+          built = sources :: built
+          val (_, classes, notices) = current.compile(sources)
+
+          classes.each: (path, data) =>
+            Filing.replace(t"$output/$path".as[Path on Linux], data)
+            ()
+
+          notices
+
+        def context: Optional[Contexts.Context] = current.context
+        def compiles: Boolean = true
+        def compilations: Int = asked
+
+    body(checker)
 
   // Soundness has no classloader which defines classes from bytes held in memory, so this one
   // is the JDK's: beneath `parent`, it finds a class by the path of its classfile in `classes`.

@@ -457,6 +457,17 @@ and is read whole from the configuration, as Pyrocosm reads `serve` and `port`.
   - The classpath is hashed by its bytes (a jar once per size and modification time, in the
     daemon); a hash of its API, by a LIRA analysis of its TASTy, is to replace it, so that a
     change which leaves the API as it was compiles nothing.
+  - A fence's key has all of its content, so a fence whose label a translation changes is not
+    kept under the key the language it was written in gave it, and nor, the key being chained,
+    is any fence after it: in Soundness's Polish, 619 of 3,867 fences were. So the session
+    itself keeps what the compiler says of each unit it checks or enters, by the unit's text
+    and the units it names (`Checking`): a document read in a second language, whose code is
+    the first's, is not compiled. A unit so answered is entered into the compiler only when
+    a later compile names it and the compiler holds another of its name.
+  - dotc numbers a session's runs in sixteen bits and wraps: after 65,535, every symbol loaded
+    before fails with `denotation … invalid in run`. A session's compiler is replaced before
+    that (`Checking.runs`), the project's sources built into the new one, and units entered
+    again as they are named.
   - Not yet: the project's own sources are compiled on every compile, since the warm session
     needs their symbols; skipping that when they are unchanged means loading the saved classes
     into the session instead.
