@@ -40,20 +40,20 @@ import pyrocosm.{Block, Tone}
 import soundness.collationComparable
 import sortingAlgorithms.timsort
 
-// An Orthant store as Fuel reads it. A store holds each document at every point of its axes —
+// A Jiku store as Fuel reads it. A store holds each document at every point of its axes —
 // a language, a release — and Fuel reads one point for each language: the store's `base`, the
 // value the configuration gives for each axis which is not the language's (`at`), moved to
 // each value of the axis of languages in turn. What a point holds is the plain text of each
-// document, as `orthant checkout` would write it into the working tree; so the store is read
+// document, as `jiku checkout` would write it into the working tree; so the store is read
 // as if it were a tree of its documents, a document `api/gossamer.tel` being the file of that
 // path in the tree's directory. That directory is the store's live tree, where it has one —
 // the directory the documents are written in, which is committed — and its working tree
 // otherwise, whether or not anything is checked out there. Nothing is read from either tree
 // itself, and so nothing which is not in the store: an edit to the live tree is read once
-// `orthant tag` has stored it, and until then is counted (`unstored`), so that it can be said.
+// `jiku tag` has stored it, and until then is counted (`unstored`), so that it can be said.
 //
-// Fuel only reads a store (through `orthant-reader`). A translation is written, held to the
-// text it translates and brought up to date with the `orthant` tool, which is also what says
+// Fuel only reads a store (through `jiku-reader`). A translation is written, held to the
+// text it translates and brought up to date with the `jiku` tool, which is also what says
 // how much of one is done; Fuel reads each language's documents as they stand, and holds each
 // to what a document of its kind must be.
 object Depot:
@@ -61,10 +61,10 @@ object Depot:
   type Problem = (Text, fulminate.Bolt)
 
   // The code of a store's problem, `↯/f.25.15.<variant>`: a store which cannot be opened,
-  // which carries Orthant's own code (1); an `at` which names no value of an axis, carrying
-  // Orthant's code too (2); an axis which is not a line of values, and which no `at` names
+  // which carries Jiku's own code (1); an `at` which names no value of an axis, carrying
+  // Jiku's code too (2); an axis which is not a line of values, and which no `at` names
   // (3); a value of the axis of languages which is not a language (4); and a document which
-  // cannot be derived at a point, with Orthant's code (5).
+  // cannot be derived at a point, with Jiku's code (5).
   private[fuel] def bolt(variant: Int): fulminate.Bolt =
     FuelBolts(FuelBolts.core, FuelBolts.depot, variant)
 
@@ -77,28 +77,28 @@ object Depot:
     else if path.length > 1 && path.ends(t"/") then trimmed(path.keep(path.length - 1))
     else path
 
-  // The store whose home — the directory which has `.orthant` in it — is given, read at the
+  // The store whose home — the directory which has `.jiku` in it — is given, read at the
   // values the terms name, each `axis=value` or a value alone where one axis has it; with
   // what is wrong with it, or with them. No store is read where it cannot be opened.
   def open(home: Text, terms: List[Text] = Nil): (Optional[Depot], List[Problem]) =
     import filesystemBackends.javaBaseFilesystem
 
-    def unopened(error: orthant.Store.Error): orthant.Store | Problem =
-      (t"the Orthant store in `$home` cannot be read: ${orthant.Orthant.prose(error)}",
+    def unopened(error: jiku.Store.Error): jiku.Store | Problem =
+      (t"the Jiku store in `$home` cannot be read: ${jiku.Jiku.prose(error)}",
        bolt(1).carrying(error.bolt))
 
-    val missing: Problem = (t"`$home` is not a directory an Orthant store can be in", bolt(1))
+    val missing: Problem = (t"`$home` is not a directory a Jiku store can be in", bolt(1))
 
-    val opened: orthant.Store | Problem =
-      safely(trimmed(home).as[Path on Linux]).lay(missing: orthant.Store | Problem):
+    val opened: jiku.Store | Problem =
+      safely(trimmed(home).as[Path on Linux]).lay(missing: jiku.Store | Problem):
         (path: Path on Linux) =>
           recover:
-            case error: orthant.Store.Error => unopened(error)
+            case error: jiku.Store.Error => unopened(error)
 
-          . protect[orthant.Store | Problem](orthant.Store.open(path))
+          . protect[jiku.Store | Problem](jiku.Store.open(path))
 
     opened match
-      case store: orthant.Store =>
+      case store: jiku.Store =>
         val (depot, problems) = read(trimmed(home), store, terms)
         (depot, problems)
 
@@ -106,14 +106,14 @@ object Depot:
         (Unset, List(problem))
 
   // The axis whose values are languages: the first of the kind `language`.
-  private def spoken(store: orthant.Store): Optional[orthant.Axis] =
-    store.axes.filter { (axis: orthant.Axis) => store.entry(axis.name).let(_.kind) == t"language" }
+  private def spoken(store: jiku.Store): Optional[jiku.Axis] =
+    store.axes.filter { (axis: jiku.Axis) => store.entry(axis.name).let(_.kind) == t"language" }
     . head
 
   // The last value of an axis whose values are a line, each beneath the one before: the
   // latest release, say, or what is not yet released on the branch which follows it. An axis
   // which branches has no such value.
-  private def latest(axis: orthant.Axis): Optional[Text] =
+  private def latest(axis: jiku.Axis): Optional[Text] =
     def recur(value: Text): Optional[Text] = axis.children(value) match
       case Nil         => value
       case next :: Nil => recur(next)
@@ -121,22 +121,22 @@ object Depot:
 
     recur(axis.root)
 
-  private def read(home: Text, store: orthant.Store, terms: List[Text])
+  private def read(home: Text, store: jiku.Store, terms: List[Text])
   :   (Optional[Depot], List[Problem]) =
 
-    val language: Optional[orthant.Axis] = spoken(store)
+    val language: Optional[jiku.Axis] = spoken(store)
 
     // Each term, as the axis and the value it names, or what is wrong with it.
-    val named: List[(orthant.Axis, Text) | Problem] = terms.map: (term: Text) =>
+    val named: List[(jiku.Axis, Text) | Problem] = terms.map: (term: Text) =>
       recover:
-        case error: orthant.Store.Error =>
-          (t"`at $term` names no value of the store in `$home`: ${orthant.Orthant.prose(error)}",
-           bolt(2).carrying(error.bolt)): (orthant.Axis, Text) | Problem
+        case error: jiku.Store.Error =>
+          (t"`at $term` names no value of the store in `$home`: ${jiku.Jiku.prose(error)}",
+           bolt(2).carrying(error.bolt)): (jiku.Axis, Text) | Problem
 
-      . protect[(orthant.Axis, Text) | Problem](store.term(term))
+      . protect[(jiku.Axis, Text) | Problem](store.term(term))
 
-    val chosen: List[(orthant.Axis, Text)] = named.bind:
-      case (axis: orthant.Axis, value: Text) => List((axis, value))
+    val chosen: List[(jiku.Axis, Text)] = named.bind:
+      case (axis: jiku.Axis, value: Text) => List((axis, value))
       case _                                 => Nil
 
     val misnamed: List[Problem] = named.bind:
@@ -144,14 +144,14 @@ object Depot:
       case _                                  => Nil
 
     // Each axis but the language's, at the value a term names, or else its latest.
-    val others: List[orthant.Axis] =
-      store.axes.filter { (axis: orthant.Axis) => language.lay(true)(_.name != axis.name) }
+    val others: List[jiku.Axis] =
+      store.axes.filter { (axis: jiku.Axis) => language.lay(true)(_.name != axis.name) }
 
-    val placed: List[(orthant.Axis, Optional[Text])] = others.map: (axis: orthant.Axis) =>
+    val placed: List[(jiku.Axis, Optional[Text])] = others.map: (axis: jiku.Axis) =>
       val said: Optional[Text] = chosen.filter(_(0).name == axis.name).reverse.head.let(_(1))
       (axis, said.or(latest(axis)))
 
-    val branching: List[Problem] = placed.filter(_(1).absent).map: (axis: orthant.Axis, _) =>
+    val branching: List[Problem] = placed.filter(_(1).absent).map: (axis: jiku.Axis, _) =>
       val message: Text =
         t"the axis `${axis.name}` of the store in `$home` has more than one line of values, " +
           t"so nothing says which the documents are read at: an `at` beneath `store` does, " +
@@ -159,12 +159,12 @@ object Depot:
 
       (message, bolt(3))
 
-    val base: orthant.Point = placed.fold(store.space.root):
-      (point: orthant.Point, place: (orthant.Axis, Optional[Text])) =>
+    val base: jiku.Point = placed.fold(store.space.root):
+      (point: jiku.Point, place: (jiku.Axis, Optional[Text])) =>
         place(1).lay(point)(point.move(place(0), _))
 
     // The languages, the one the documents are written in first.
-    val values: List[Text] = language.lay(Nil): (axis: orthant.Axis) =>
+    val values: List[Text] = language.lay(Nil): (axis: jiku.Axis) =>
       axis.root :: axis.values.map(_.name).filter(_ != axis.root)
 
     def speakable(value: Text): Boolean = Tongue.valid(tongue(value))
@@ -186,9 +186,9 @@ object Depot:
 // value of that axis which names it, the one the documents are written in first.
 case class Depot
   ( home:      Text,
-    store:     orthant.Store,
-    base:      orthant.Point,
-    axis:      Optional[orthant.Axis],
+    store:     jiku.Store,
+    base:      jiku.Point,
+    axis:      Optional[jiku.Axis],
     languages: List[(Text, Text)] ):
 
   // The directory every document's path is within: the store's live tree, where it has one,
@@ -199,15 +199,15 @@ case class Depot
 
   // The point the live tree is written at, in a store which has one: the working value on
   // its axis, and the root of every other; the root point, where no value is the working one.
-  val live: Optional[orthant.Point] = store.settings.live.let: (directory: Text) =>
-    val origin: orthant.Point = store.space.root
+  val live: Optional[jiku.Point] = store.settings.live.let: (directory: Text) =>
+    val origin: jiku.Point = store.space.root
 
     store.settings.working.lay(origin):
-      (entry: orthant.AxisEntry, value: orthant.ValueEntry) =>
+      (entry: jiku.AxisEntry, value: jiku.ValueEntry) =>
         store.axes.filter(_.name == entry.name).head.lay(origin)(origin.move(_, value.name))
 
   // The documents of the live tree which are not as the store has them — edited, added or
-  // deleted since `orthant tag` last stored the tree — where the documents are read at the
+  // deleted since `jiku tag` last stored the tree — where the documents are read at the
   // point the live tree is written at: they are read as the store has them. None, where the
   // documents are read at another point, such as an earlier release; and none where the live
   // tree's directory is not there at all, since that is no edit of every document.
@@ -227,20 +227,20 @@ case class Depot
       . order(identity(_))
 
   // The language the documents are written in, and those they are translated into.
-  def original: Optional[Text] = axis.let { (axis: orthant.Axis) => Depot.tongue(axis.root) }
+  def original: Optional[Text] = axis.let { (axis: jiku.Axis) => Depot.tongue(axis.root) }
   def tongues: List[Text] = languages.map(_(0)).filter { (tongue: Text) => original != tongue }
 
   // The point a language reads: the language the documents are written in, where none is said.
-  def point(tongue: Optional[Text] = Unset): orthant.Point =
+  def point(tongue: Optional[Text] = Unset): jiku.Point =
     val value: Optional[Text] = tongue.let: (tongue: Text) =>
       languages.seek(_(0) == tongue).let(_(1))
 
-    axis.lay(base) { (axis: orthant.Axis) => value.lay(base)(base.move(axis, _)) }
+    axis.lay(base) { (axis: jiku.Axis) => value.lay(base)(base.move(axis, _)) }
 
   // The values the documents are read at, on each axis but the language's, as they are shown.
   def place: Text =
-    store.axes.filter { (other: orthant.Axis) => axis.lay(true)(_.name != other.name) }.map:
-      (other: orthant.Axis) => t"${other.name}=${store.title(other.name, base(other))}"
+    store.axes.filter { (other: jiku.Axis) => axis.lay(true)(_.name != other.name) }.map:
+      (other: jiku.Axis) => t"${other.name}=${store.title(other.name, base(other))}"
 
     . join(t", ")
 
@@ -253,7 +253,7 @@ case class Depot
 
   // A document's text as a language reads it, if it has one there which can be derived.
   def text(document: Text, tongue: Optional[Text] = Unset): Optional[Text] =
-    safely(store.content(document, point(tongue))).let(orthant.Store.text(_))
+    safely(store.content(document, point(tongue))).let(jiku.Store.text(_))
 
   // Whether a language reads a document as it was written, nobody having translated any of it.
   def untranslated(document: Text, tongue: Text): Boolean =
@@ -296,10 +296,10 @@ case class Depot
   def failures(tongue: Optional[Text] = Unset): List[Block] =
     store.documents.bind: (document: Text) =>
       recover:
-        case error: orthant.Store.Error =>
+        case error: jiku.Store.Error =>
           val message: Text =
-            t"This cannot be read from the Orthant store${in(tongue)}: " +
-              t"${orthant.Orthant.prose(error)}. `orthant check` says what is wrong with the store."
+            t"This cannot be read from the Jiku store${in(tongue)}: " +
+              t"${jiku.Jiku.prose(error)}. `jiku check` says what is wrong with the store."
 
           val code: fulminate.Bolt = Depot.bolt(5).carrying(error.bolt)
           val location: Block.Location = Block.Location(path(document))
@@ -313,20 +313,20 @@ case class Depot
   private def in(tongue: Optional[Text]): Text =
     tongue.lay(t""): (tongue: Text) => t", in `$tongue`"
 
-  // How much of a language's translation is done, as Orthant counts it: the lines there are
+  // How much of a language's translation is done, as Jiku counts it: the lines there are
   // to translate, those nobody has, the passages written for text which has since changed,
   // and the changes which conflict.
-  def work(tongue: Text): Optional[orthant.Survey.Sum] = safely(store.work(point(tongue)))
+  def work(tongue: Text): Optional[jiku.Survey.Sum] = safely(store.work(point(tongue)))
 
   // A problem found in a document as a language reads it, which says so: the file it names
-  // is the one `orthant checkout` writes for that language.
+  // is the one `jiku checkout` writes for that language.
   def attributed(block: Block, tongue: Text): Block = block match
     case diagnostic: Block.Diagnostic =>
       val value: Text = languages.seek(_(0) == tongue).let(_(1)).or(tongue)
 
       val note: Block =
         Block.paragraph
-          ( t"This is the file as `$tongue` reads it, which `orthant checkout $value` checks out." )
+          ( t"This is the file as `$tongue` reads it, which `jiku checkout $value` checks out." )
 
       diagnostic.copy(detail = diagnostic.detail + List(note))
 

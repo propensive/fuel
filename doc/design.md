@@ -156,20 +156,20 @@ and is read whole from the configuration, as Pyrocosm reads `serve` and `port`.
   the daemon polls every ten minutes while serving, with `since` and `If-None-Match`, so a poll
   with nothing new is a free 304. Other targets may follow `github`. Left for later: detaching
   by command, backoff on a rate limit, a timeout on the fetch.
-- **Languages and releases** (done: read from an Orthant store). Fuel first kept translations
+- **Languages and releases** (done: read from a Jiku store). Fuel first kept translations
   itself, each a file which held the text it translated in `- ` lines and its translation in
   `+ ` lines, inside the prose of a TEL file too, with a command to write and update them.
-  That is now [Orthant](https://github.com/propensive/orthant)'s, which does it for any
+  That is now [Jiku](https://github.com/propensive/jiku)'s, which does it for any
   line-based document, along a release as well as a language, and Fuel only reads a store
-  (`Depot`, over `orthant-reader`): a `store` in the configuration, the documents within its
+  (`Depot`, over `jiku-reader`): a `store` in the configuration, the documents within its
   tree read at one point for each value of its axis of languages, every file plain text in
   every language. The store is read as if it were that tree (`Library`), so the code which
   reads a file by its path does not know which holds it. The tree is the store's live tree,
-  where it has one — the committed directory the documents are written in, which `orthant
+  where it has one — the committed directory the documents are written in, which `jiku
   tag` stores — and its working tree otherwise; and since neither is read itself, the live
   tree's edits which are not yet stored are counted and said (`Depot#unstored`), not compiled. Each language's text
   is held to what a file of its kind must be, and a problem it shares with the text it was
-  written in is said once (`Compilation.novel`); how far a translation is done is Orthant's
+  written in is said once (`Compilation.novel`); how far a translation is done is Jiku's
   count. The dashboard serves each language (Pyrocosm's `Audience`): a document as the
   language reads it, an entity's page as its overlay does, Fuel's own words as a `Polyglot`
   each (`Phrases`) in English, French and German. A glossary in another language keys each

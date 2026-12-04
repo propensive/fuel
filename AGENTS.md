@@ -5,7 +5,7 @@ agent must follow when working in this repository.
 
 ## Dependencies are pinned in `etc/refs`
 
-Fuel compiles against Soundness, Pyrocosm and Orthant (whose `orthant-reader` reads the store
+Fuel compiles against Soundness, Pyrocosm and Jiku (whose `jiku-reader` reads the store
 the documents are held in), each pinned in `etc/refs`. Its own libraries
 (`fuel-code`, the embedding of a fence of code alone, which a build that is not a Pyrocosm tool's
 can depend on, and which depends on Pyrocosm's `model`, `compiler` and `system` only; `fuel-core`,

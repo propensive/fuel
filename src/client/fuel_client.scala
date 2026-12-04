@@ -160,7 +160,7 @@ object ui:
   val Store =
     Setting[Text]
       ( t"store",
-        t"the directory an Orthant store is in, whose documents are read in each of its " +
+        t"the directory a Jiku store is in, whose documents are read in each of its " +
           t"languages; beneath it, an `at` for each other axis's value, as `at release=1.2.0`" )
 
   val Autoplay =
@@ -557,7 +557,7 @@ private def compile(config: Workspace.Config, force: Boolean, tty: Boolean)
 
     Out.println
       ( t"fuel: add `section <name> <dir>` to .pyrocosm/fuel/config.tel, and a `store <dir>` " +
-          t"where an Orthant store holds the documents" )
+          t"where a Jiku store holds the documents" )
 
     NoDocuments
   else
@@ -678,7 +678,7 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
     // The hash of the classpath: of its bytes, until the hash of its API is available.
     val classpath: Text = Digests.of(config.classpath.map(Server.hash)*)
 
-    // What an Orthant store cannot give, of the documents as each language reads them.
+    // What a Jiku store cannot give, of the documents as each language reads them.
     config.depot.let: (depot: Depot) =>
       progress.reports(depot.failures())
 
@@ -902,10 +902,10 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
       val shown: Text = t"${unrendered.show} of ${rendered.show} types"
       if unrendered > 0 then Out.println(t"api: $shown could not be rendered, and are shown as `?`")
 
-    // How much of each language's translation is done, as Orthant counts it: said, and no
+    // How much of each language's translation is done, as Jiku counts it: said, and no
     // problem, since a language reads what nobody has translated as it was written.
     config.depot.let: (depot: Depot) =>
-      Out.println(t"fuel: the documents of the Orthant store in ${depot.home}, at ${depot.place}")
+      Out.println(t"fuel: the documents of the Jiku store in ${depot.home}, at ${depot.place}")
 
       // What is written in the live tree and is not in the store, which is not what was read.
       val unstored: List[Text] = depot.unstored
@@ -919,10 +919,10 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
 
         Out.println
           ( t"fuel: $count not in the store as ${depot.root} has them ($shown$more), and " +
-              t"were read as the store has them: `orthant tag` stores them" )
+              t"were read as the store has them: `jiku tag` stores them" )
 
       depot.tongues.each: (tongue: Text) =>
-        depot.work(tongue).let: (work: orthant.Survey.Sum) =>
+        depot.work(tongue).let: (work: jiku.Survey.Sum) =>
           val parts: List[Text] =
             List
               ( (work.pending, t"lines to translate"),
@@ -931,7 +931,7 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
             . filter(_(0) > 0)
             . map { (count: Int, what: Text) => t"${count.show} $what" }
 
-          val left: Text = if parts.nil then t"" else t": ${parts.join(t", ")} (`orthant todo`)"
+          val left: Text = if parts.nil then t"" else t": ${parts.join(t", ")} (`jiku todo`)"
           Out.println(t"$tongue: ${work.percent.show}% translated$left")
 
     if config.classpath.nil
