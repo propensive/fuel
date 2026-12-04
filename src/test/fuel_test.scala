@@ -6322,7 +6322,7 @@ entry .Channel
           Depot.open(branching)(1).map(_(1).text),
           Depot.open(branching, List(t"release=v1.1"))(1) )
 
-      . assert(_ == (List(t"↯/f.25.15.1/o.4.1"), List(t"↯/f.25.15.2/o.2.8"), List(t"↯/f.25.15.3"), Nil))
+      . assert(_ == (List(t"↯/f.25.15.1/j.4.1"), List(t"↯/f.25.15.2/j.2.8"), List(t"↯/f.25.15.3"), Nil))
 
       test(m"a value of the axis of languages which is not a language is a problem, and is not read"):
         val odd: Text = stored(axes.sub(t"    name fr/CA\n", t"    name quebecois\n"))
@@ -6345,7 +6345,7 @@ entry .Channel
       . assert: found =>
           found(0) == Nil && found(1).map(_(2)) == List(Tone.Failure) &&
             found(1).map(_(0).ends(t"/docs/guide/other.md")) == List(true) &&
-            found(2) == List(t"↯/f.25.15.5/o.1.8")
+            found(2) == List(t"↯/f.25.15.5/j.1.8")
 
       test(m"how much of a language is translated is Jiku's count of it"):
         val depot: Depot = opened(stored())
