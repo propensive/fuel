@@ -44,7 +44,7 @@ import pyrocosm.decodables.boolean
 // `fuel/config.tel`, or the invocation's directory where there is none), the classpath — the
 // dependencies the project's sources, and the embedded code, are compiled against — the
 // directories of documents, of the project's own sources (whose API is documented) and of the
-// TEL overlays which document it, the Orthant store which holds those of them that are in its
+// TEL overlays which document it, the Jiku store which holds those of them that are in its
 // tree, and the imports a document's references resolve through. Relative entries resolve
 // against the root, as flame's do.
 object Workspace:
@@ -96,7 +96,7 @@ object Workspace:
   // `translation`, as a section's languages were configured, beneath no `section` (8); a
   // `document`, as a section was configured (9); two sections of one name (10); and no
   // section at all (11). The fourth to the seventh were of a `translation`, and are no longer
-  // raised: a section's languages are those of the Orthant store which holds it, whose own
+  // raised: a section's languages are those of the Jiku store which holds it, whose own
   // problems have the store's code (`Depot`).
   private[fuel] def bolt(variant: Int): fulminate.Bolt =
     FuelBolts(FuelBolts.client, FuelBolts.sections, variant)
@@ -122,10 +122,10 @@ object Workspace:
       case Reason.UnknownKeyword =>
         if last == t"original" || last == t"translation" || last == t"definitive" then
           t"`$last`, of $named, is no longer how a section's languages are said: they are " +
-            t"those of the Orthant store which holds its documents, as $stored, and what " +
+            t"those of the Jiku store which holds its documents, as $stored, and what " +
             t"`original` held — `metadata`, `overlay`, `glossary` — is beneath the section itself"
         else if last == t"fallback" then
-          t"`fallback`, of $named, is no longer said: in an Orthant store a language reads " +
+          t"`fallback`, of $named, is no longer said: in a Jiku store a language reads " +
             t"what nobody has translated as the language above it has it"
         else if last == t"details" then
           t"`details`, of $named, is now the section's `metadata`, as `metadata section.tel`"
@@ -136,14 +136,14 @@ object Workspace:
           t"$named is not a section's name and its directory, perhaps with its language and " +
             t"its file, as `section guide doc en section.tel`"
         else if last == t"store" then
-          t"`store` is the directory an Orthant store is in, as $stored"
+          t"`store` is the directory a Jiku store is in, as $stored"
         else t"a `$last` of $named has more values than it takes"
 
       case Reason.RequiredMemberAbsent =>
         if parent == t"section" then
           t"$named is not a section's name and its directory, as `section guide doc`"
         else if parent == t"store" then
-          t"`store` does not say the directory the Orthant store is in, as $stored"
+          t"`store` does not say the directory the Jiku store is in, as $stored"
         else t"a `$parent` of $named needs a `$last`"
 
       case Reason.NonRepeatableTooMany =>
@@ -176,7 +176,7 @@ object Workspace:
       sections:        List[(Text, Text)]           = Nil,
       // Each section's file, by the section's directory.
       sectionFiles:    List[(Text, Text)]           = Nil,
-      // The Orthant store which holds the documents within its tree, in each language.
+      // The Jiku store which holds the documents within its tree, in each language.
       depot:           Optional[Depot]              = Unset ):
 
     // Where a file of the documentation is read from: the store, for what is in its working
@@ -226,7 +226,7 @@ object Workspace:
     // directory, each `overlay` directory and each `glossary`. Every path is within its
     // parent's: a section's in the project's, the others in the section's. Each of these is
     // a member with a keyword, which may be written as a child, or in order on its parent's
-    // line. A `store` is read so too: the directory an Orthant store is in, and beneath it
+    // line. A `store` is read so too: the directory a Jiku store is in, and beneath it
     // an `at` for the value of each axis but the language's which the documents are read at:
     //
     //     store .
@@ -353,7 +353,7 @@ object Workspace:
         lines(tel, keyword).map: (atoms: List[Text]) =>
           val message: Text =
             t"`$keyword ${atoms.join(t" ")}` is no longer how a section's languages are " +
-              t"said: they are those of the Orthant store which holds its documents"
+              t"said: they are those of the Jiku store which holds its documents"
 
           (message, bolt(8))
 

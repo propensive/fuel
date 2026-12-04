@@ -48,7 +48,7 @@ object Compilation:
   // depends on beyond its own text, by its path; `glossary` has the terms its prose may name;
   // `sections` is every section's name and directory, which a relative link leaving its own
   // section resolves through (a corpus gives its own when the regime gives none); `library`
-  // is where the documents are read from, the filesystem unless an Orthant store holds them.
+  // is where the documents are read from, the filesystem unless a Jiku store holds them.
   case class Regime
     ( session:  Boolean                  = false,
       fixtures: Optional[Text]           = Unset,

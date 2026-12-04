@@ -6160,8 +6160,8 @@ entry .Channel
           val own: Text = t"http://localhost:8060"
           result == (true, t"/api/sample.Quiet", Unset, hub, (Unset, hub), own, Unset)
 
-    // The documents as an Orthant store holds them: a store of two languages and two releases,
-    // written as `orthant` writes one, and read as Fuel reads it.
+    // The documents as a Jiku store holds them: a store of two languages and two releases,
+    // written as `jiku` writes one, and read as Fuel reads it.
     suite(m"Languages"):
       def places(problems: List[Block]): List[(Text, Int, Tone)] = problems.bind:
         case Block.Diagnostic(tone, location, _, _, _, _) =>
@@ -6183,8 +6183,8 @@ entry .Channel
       // introduction's heading and its first paragraph, a second release which adds a line
       // nobody has translated, and a document nobody has translated at all.
       def stored(axes: Text = axes): Text =
-        val home: Text = scratch(t"fuel-orthant")
-        def write(path: Text, text: Text): Unit = writeFile(t"$home/.orthant/$path", text)
+        val home: Text = scratch(t"fuel-jiku")
+        def write(path: Text, text: Text): Unit = writeFile(t"$home/.jiku/$path", text)
 
         write(t"config.tel", axes)
         write(t"data/_/guide/intro.md", intro)
@@ -6194,19 +6194,19 @@ entry .Channel
 
         write
           ( t"data/fr/_/guide/intro.md.delta",
-            t"orthant 2 language\n\n@ 0 1 0 1ba9cb69b5cf831404cea9eee42a6622\n+ # Pour commencer\n\n@ 0 1 0 0204c1e514d2fdf905fb54275aa0e093\n+ Voir [plus bas](#getting-started).\n" )
+            t"jiku 2 language\n\n@ 0 1 0 1ba9cb69b5cf831404cea9eee42a6622\n+ # Pour commencer\n\n@ 0 1 0 0204c1e514d2fdf905fb54275aa0e093\n+ Voir [plus bas](#getting-started).\n" )
 
         write
           ( t"data/fr/_/guide/section.tel.delta",
-            t"orthant 2 language\n\n@ 0 1 0 0169e0271bdefc040af9a7c9e50e01fc\n+ title  Guide de l'utilisateur\n" )
+            t"jiku 2 language\n\n@ 0 1 0 0169e0271bdefc040af9a7c9e50e01fc\n+ title  Guide de l'utilisateur\n" )
 
         write
           ( t"data/fr/_/api/sample.tel.delta",
-            t"orthant 2 language\n\n@ 0 1 0 044598c8d9f282d91719ce9078b1aa65\n+ info un paquet\n" )
+            t"jiku 2 language\n\n@ 0 1 0 044598c8d9f282d91719ce9078b1aa65\n+ info un paquet\n" )
 
         write
           ( t"data/v2/_/guide/intro.md.delta",
-            t"orthant 2 release\n\n@ 1 0 0 00d968b36937f0f11a5043032cfed8d9\n$$\n+\n+ Then run it.\n" )
+            t"jiku 2 release\n\n@ 1 0 0 00d968b36937f0f11a5043032cfed8d9\n$$\n+\n+ Then run it.\n" )
 
         home
 
@@ -6270,7 +6270,7 @@ entry .Channel
       // A store whose documents are written in a live tree, `written`, at `v2`: the working
       // value, as the last of a line of releases is not unless the store says so.
       val lively: Text =
-        axes.sub(t"tree docs\n", t"tree .orthant/work/tree\nlive written\n")
+        axes.sub(t"tree docs\n", t"tree .jiku/work/tree\nlive written\n")
         . sub(t"    name v2\n    parent v1\n", t"    name v2\n    parent v1\n    working true\n")
 
       test(m"a store with a live tree is read as that tree would be, and not its working tree"):
@@ -6322,7 +6322,7 @@ entry .Channel
           Depot.open(branching)(1).map(_(1).text),
           Depot.open(branching, List(t"release=v1.1"))(1) )
 
-      . assert(_ == (List(t"↯/f.25.15.1/o.4.1"), List(t"↯/f.25.15.2/o.2.8"), List(t"↯/f.25.15.3"), Nil))
+      . assert(_ == (List(t"↯/f.25.15.1/j.4.1"), List(t"↯/f.25.15.2/j.2.8"), List(t"↯/f.25.15.3"), Nil))
 
       test(m"a value of the axis of languages which is not a language is a problem, and is not read"):
         val odd: Text = stored(axes.sub(t"    name fr/CA\n", t"    name quebecois\n"))
@@ -6335,8 +6335,8 @@ entry .Channel
         val home: Text = stored()
 
         writeFile
-          ( t"$home/.orthant/data/fr/_/guide/other.md.delta",
-            t"orthant 2 language\n\n@ 0 1 0 00000000000000000000000000000000\n+ # Autre chose\n" )
+          ( t"$home/.jiku/data/fr/_/guide/other.md.delta",
+            t"jiku 2 language\n\n@ 0 1 0 00000000000000000000000000000000\n+ # Autre chose\n" )
 
         // The change is of the first release's text, and is the first release's to place.
         val depot: Depot = opened(home, List(t"v1"))
@@ -6345,9 +6345,9 @@ entry .Channel
       . assert: found =>
           found(0) == Nil && found(1).map(_(2)) == List(Tone.Failure) &&
             found(1).map(_(0).ends(t"/docs/guide/other.md")) == List(true) &&
-            found(2) == List(t"↯/f.25.15.5/o.1.8")
+            found(2) == List(t"↯/f.25.15.5/j.1.8")
 
-      test(m"how much of a language is translated is Orthant's count of it"):
+      test(m"how much of a language is translated is Jiku's count of it"):
         val depot: Depot = opened(stored())
         depot.work(t"fr").let { work => (work.pending > 0, work.stale, work.percent < 100) }
 

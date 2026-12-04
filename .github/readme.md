@@ -89,9 +89,9 @@ Every path is within its parent's: the section's directory is in the project's, 
 section's file, an `overlay` and a `glossary` in the section's. A path which begins with `/`
 is where it says.
 
-The documents may be held in an [Orthant](https://github.com/propensive/orthant) store,
+The documents may be held in a [Jiku](https://github.com/propensive/jiku) store,
 which keeps each in every language it is translated into, and at every release. A `store`
-says the directory the store is in — the one which has `.orthant` in it — and beneath it an
+says the directory the store is in — the one which has `.jiku` in it — and beneath it an
 `at` for the value of each of its axes, other than its languages, which the documents are
 read at:
 
@@ -795,23 +795,23 @@ defined for prose to use, and for every language to say alike, without being lis
 not on the glossary page, nor found by a search, and `[padding]` shows its definition but leads
 only to its own `link`, where it has one.
 
-A glossary named beneath a section which an Orthant store holds is translated as the
+A glossary named beneath a section which a Jiku store holds is translated as the
 section's documents are: see [Languages](#languages).
 
 ## Languages
 
 Documentation is written in one language and translated into others, and changes from one
-release to the next. Fuel keeps none of that itself: it reads an
-[Orthant](https://github.com/propensive/orthant) store, which holds every document at each
+release to the next. Fuel keeps none of that itself: it reads a
+[Jiku](https://github.com/propensive/jiku) store, which holds every document at each
 *point* of its axes — a language, a release — as the lines which differ from the point above
-it, and derives the plain text of a document at any point. The `orthant` tool writes a store:
+it, and derives the plain text of a document at any point. The `jiku` tool writes a store:
 it checks a point out into a working tree, shows a translation beside the text it translates,
 checks edits back in, and says which passages nobody has translated and which were written
 for text which has since changed. None of that is Fuel's, which only reads
-(`orthant-reader`), and so has no command which writes a translation.
+(`jiku-reader`), and so has no command which writes a translation.
 
 ```
-store .                             # the store in `.orthant`, whose tree is `docs`
+store .                             # the store in `.jiku`, whose tree is `docs`
   at release=1.2.0                  # the release to read; the latest, if nothing says
 section guide docs
   metadata section.tel
@@ -822,9 +822,9 @@ section guide docs
 The languages are the values of the store's axis of the kind `language`: its root is the
 language the documents are written in, and every other value a language they are read in,
 `fr/CA` being `fr-CA`. A language reads what nobody has translated as the language above it
-has it, and at last as it was written, which is how Orthant derives it; so there is no
+has it, and at last as it was written, which is how Jiku derives it; so there is no
 fallback to configure, and an unfinished translation is no failure. `fuel compile` says how
-far each language is done, as Orthant counts it, and `orthant todo` says where the work is.
+far each language is done, as Jiku counts it, and `jiku todo` says where the work is.
 
 Each other axis is read at one value: the one an `at` names, as `at release=1.2.0` or the
 value alone where one axis has it (a tag, on an axis which follows a git repository); or
@@ -837,13 +837,13 @@ document `api/gossamer.tel` is the file of that path in the tree's directory, in
 language, and that is where a problem with it is reported, with the language which reads it
 so. The tree is the store's *live tree*, where it has one (`live docs` in the store's
 configuration): the directory the documents are written in, which is committed, and which
-`orthant tag` stores. Otherwise it is the store's working tree, which a point is checked out
+`jiku tag` stores. Otherwise it is the store's working tree, which a point is checked out
 into. Nothing is read from either tree itself, so **an edit is compiled once it is in the
-store**: with `orthant tag` for the live tree, and `orthant checkin` for the working tree,
+store**: with `jiku tag` for the live tree, and `jiku checkin` for the working tree,
 which is still where a translation is written. Where the live tree has edits the store does
 not, `fuel compile` says how many documents differ, and that they were read as the store has
 them. A store which cannot be opened, an `at` which names no value, and a
-document which cannot be derived at a point are failures, each carrying Orthant's own code.
+document which cannot be derived at a point are failures, each carrying Jiku's own code.
 
 Every file is plain text in every language: a Markdown document is Markdown, and an overlay,
 a glossary or a section's file is TEL, with no mark in it of what it translates. Each is held
@@ -851,7 +851,7 @@ in every language to what a file of its kind must be — a document's fences com
 overlay or a glossary valid TEL and what its schema allows — and a problem a language's text
 has is reported unless the text it was written in has the same one, in a passage nobody has
 translated. That a translation says all the text it translates says, and of the text as it
-now is, is Orthant's to show.
+now is, is Jiku's to show.
 
 A glossary in another language is a glossary of the same terms, each named on its `define`
 line as the glossary was written names it, so the file itself says which term is which.
@@ -984,7 +984,7 @@ check-links
 # Write the compiled documents and API pages here, as BinTEL, compiling only what changed.
 output dist/doc
 
-# An Orthant store, whose live tree is `docs`: what is configured within that tree is read
+# A Jiku store, whose live tree is `docs`: what is configured within that tree is read
 # from the store, in each of its languages, at the release named (the latest, if none is).
 store .
   at release=1.2.0
@@ -1017,7 +1017,7 @@ and a `FUEL_`-prefixed environment variable, in that order of priority ahead of 
   `Blocks.scala` (in `fuel-core`) makes the embedding the documents use, which does both.
 - `fuel-core` (`src/core`): `Doc`, `Corpus`, the `Blocks` conversion of Markdown to Pyrocosm
   blocks (recording every `Linkage` it makes), the `Glossary`, and the `Library` a file is
-  read from: the filesystem, or the `Depot` which reads an Orthant store.
+  read from: the filesystem, or the `Depot` which reads a Jiku store.
 - `fuel-api` (`src/api`): the `Api` model of each `Format` (`Apis`), Scala's read from
   compiled code by `Inspection` and a TEL schema's by `TelsFormat`, documented by `Overlay`s,
   with the `Resolver` of references, `Signatures` as tokens, `ApiPages` and the `Links` check.

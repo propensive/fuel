@@ -54,9 +54,9 @@ import pyrocosm.{Block, Tone}
 // `synonym`s are its own language's, in place of the original term's; whether it is `unlisted`
 // is the original term's, the same in every language; and a `link` is written only where the
 // page which explains the term is another in this language, which a page of the site never
-// is. It is the text an Orthant store holds for the glossary in the language: `foreign` is
+// is. It is the text a Jiku store holds for the glossary in the language: `foreign` is
 // the glossary a reader of the language has, and `check` what is wrong with it as one. That
-// it says all the original says, and of the text as it now is, is Orthant's to hold it to.
+// it says all the original says, and of the text as it now is, is Jiku's to hold it to.
 object GlossaryTranslations:
   // The code of what is wrong with a glossary in another language, `↯/f.26.1.<variant>`: an
   // entry for no term of the original (2), or for one which has an entry already (3); a `term`

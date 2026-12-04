@@ -50,7 +50,7 @@ object FuelBolts:
   // cannot be read; a fence which is not closed; a reference which names several entities; a
   // glossary; a presentation; a section's file; a table; of a fence of Scala, the sample file
   // it writes, the fixture compiled before it, a frame of its animation, its run, and the
-  // fragment itself; and an Orthant store. The fifth and the ninth were of the translations
+  // fragment itself; and a Jiku store. The fifth and the ninth were of the translations
   // Fuel once kept itself, and are no longer raised.
   final val unreadable   = 1
   final val unclosed     = 2

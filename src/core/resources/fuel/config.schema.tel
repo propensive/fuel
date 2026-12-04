@@ -10,8 +10,8 @@ name fuel
 
 record Store
   description
-      The Orthant store which holds the documents: the directory it is in, which has
-      `.orthant` in it. Whatever the configuration names within the store's live tree, or
+      The Jiku store which holds the documents: the directory it is in, which has
+      `.jiku` in it. Whatever the configuration names within the store's live tree, or
       within its working tree where it has no live tree, is read from the store, in each
       language its axis of languages has, and not from the files there. Each `at` is a value of another of its axes, as
       `release=1.2.0`, or a value alone where one axis has it, which the documents are read
@@ -23,7 +23,7 @@ record Section
   description
       A section of documents: its name, which the address of each of its documents begins
       with, and its directory within the project's. `language` is the language it is written
-      in, which a section held in an Orthant store need not say, the store's first language
+      in, which a section held in a Jiku store need not say, the store's first language
       being that; `metadata` is the file, within the directory, which says what a reader is
       told of the section, to the schema `section`; each `overlay` is a directory of the
       API's documentation, and each `glossary` a file of terms, within it too.

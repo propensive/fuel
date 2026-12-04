@@ -45,7 +45,7 @@ import pyrocosm.{Block, Tone}
 //
 //     title  User guide
 //
-// Being among the documents, it is in each language they are: an Orthant store which holds
+// Being among the documents, it is in each language they are: a Jiku store which holds
 // the section holds its file, and a language reads the title its own text of the file says,
 //
 //     title  Guide de l'utilisateur
