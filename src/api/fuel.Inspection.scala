@@ -293,6 +293,15 @@ object Inspection:
     private def paramLists(symbol: Symbol): List[List[Symbol]] =
       List.from(symbol.paramSymss).map(List.from(_))
 
+    // An enum's case without parameters, which is a value of the enum: the compiler's
+    // reflection does not count a symbol with the `Case` flag as a `val`, so `isValDef` alone
+    // would leave every such case out of the model.
+    private def valueCase(symbol: Symbol): Boolean =
+      val flags = symbol.flags
+
+      symbol.isTerm && !symbol.isDefDef && !flags.is(Flags.Module) && flags.is(Flags.Enum) &&
+        flags.is(Flags.Case)
+
     private def skipped(symbol: Symbol): Boolean =
       val name: Text = symbol.name.tt
       val flags = symbol.flags
@@ -1069,7 +1078,7 @@ object Inspection:
           record(parent, name, own, declaration, false, where)
           forward(parent, name, symbol)
           parameters(typeForm(parent, name), paramLists(symbol), own)
-        else if symbol.isValDef then
+        else if symbol.isValDef || valueCase(symbol) then
           val kind: Api.Kind =
             if flags.is(Flags.Enum) && flags.is(Flags.Case) then Api.Kind.Case
             else if flags.is(Flags.Given) then Api.Kind.Given
