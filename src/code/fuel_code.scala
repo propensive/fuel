@@ -98,7 +98,8 @@ object Embedding:
       import temporaryDirectories.javaBaseTemporaryDirectory
       import strategies.throwUnsafely
 
-      (temporaryDirectory[Path on Linux] / t"fuel-samples-${Uuid().show}").encode
+      val id: Uuid = Uuid()(using capricious.Random.secure)
+      (temporaryDirectory[Path on Linux] / t"fuel-samples-${id.show}").encode
 
     private var sampled: Boolean = false
 

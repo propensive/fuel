@@ -257,9 +257,6 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
 
   val directory: Text = summon[Cli].workingDirectory.directory()
 
-  // Whether the client is a terminal, which decides how Ctrl+C reaches `serve`.
-  val tty: Boolean = summon[Resident].cliInput == ethereal.Terminus.Terminal
-
   arguments match
     // `fuel present <file>`: a presentation's slides in a browser, until Ctrl+C.
     case ui.Present() :: rest =>
@@ -464,7 +461,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
     case ui.Compile() :: _ =>
       val config: Workspace.Config = Workspace.load(directory)
       val force: Boolean = ui.Force().present
-      ambient(compile(config, force, tty))
+      ambient(compile(config, force))
 
     // `fuel sync github <owner/repo>`: attach the repository's issues, fetch them now, and keep
     // them fresh while serving; `fuel sync` alone fetches every attached target's again.
@@ -544,8 +541,8 @@ private def sync
     Sync.watch(cache, token)
     if failed then SyncFailed else Exit.Ok
 
-private def compile(config: Workspace.Config, force: Boolean, tty: Boolean)
-  ( using Stdio, Console, Environment, WorkingDirectory, Monitor )
+private def compile(config: Workspace.Config, force: Boolean)
+  ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
 :   Exit | NoDocuments.type | CompileFailed.type =
 
   if config.documents.nil then
@@ -562,9 +559,9 @@ private def compile(config: Workspace.Config, force: Boolean, tty: Boolean)
     NoDocuments
   else
     // On a terminal the compile runs behind a board: a gauge of the work, and each problem as
-    // it is found; the report follows once the board has closed. Elsewhere the problems are
-    // printed as they are found, and the gauge is nothing.
-    val board: Optional[Board] = if tty then Board(t"fuel: compile") else Unset
+    // it is found; the report follows once the board has closed. Where the input or the output
+    // is not one, the problems are printed as they are found, and the gauge is nothing.
+    val board: Optional[Board] = pyrocosm.Boards.board(t"fuel: compile")
     val progress: Progress = Progress(board, width)
 
     def work(): Exit | CompileFailed.type = compiling(config, force, progress)
