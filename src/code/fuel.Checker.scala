@@ -312,43 +312,21 @@ object Checking:
             val featured: Contexts.Context = featuring(frontend.context, code)
             val within: Scalac.Session.Frontend = frontend.copy(context = featured)
 
-            val checked: SourceCode = mode match
+            // A unit under a feature whose checking follows the typer is taken only as far
+            // as the typer here: the checker compiles it as a source of its own for what the
+            // later phases say, which the compiler does not say of a unit harlequin highlights.
+            val depth: harlequin.Depth =
+              if mode == Preamble.Mode.Compile && !(later(code) && context.absent)
+              then harlequin.Depth.Compiled
+              else harlequin.Depth.Typechecked
+
+            mode match
               case Preamble.Mode.Parse =>
                 stopped(within, code, context, t"parser")
 
-              case Preamble.Mode.Typecheck =>
-                val highlight: harlequin.Highlight =
-                  highlighting(harlequin.Depth.Typechecked, featured)
-
+              case _ =>
+                val highlight: harlequin.Highlight = highlighting(depth, featured)
                 typed(harlequin.Scala.highlight(code, context)(using highlight), within)
-
-              case Preamble.Mode.Compile =>
-                val highlight: harlequin.Highlight =
-                  highlighting(harlequin.Depth.Compiled, featured)
-
-                typed(harlequin.Scala.highlight(code, context)(using highlight), within)
-
-            // What a phase after the typer rejects, capture checking among them, the compiler
-            // does not say of a unit harlequin highlights, even with the feature on by
-            // setting. So a unit which has such a feature on, and which highlighting found no
-            // fault in, is compiled as a source of its own name, and what that reports is its
-            // diagnostics: the text is the same, so each is at its place.
-            val erroneous: Boolean =
-              checked.diagnostics.exists(_.importance == harlequin.Diagnostic.Importance.Error)
-
-            if mode != Preamble.Mode.Compile || !later(code) || erroneous then checked else
-              val own: Text = declared(code)
-              val name: Text = if own == t"" then t"fuel_fragment.scala" else t"$own.scala"
-              val text: Text = harlequin.Scala.preprocess(code, context)
-              val (_, _, notices) = compile(Map(name -> text))
-
-              val found: List[harlequin.Diagnostic] = notices.bind: (notice: Compiler.Notice) =>
-                if notice.importance != anthology.Importance.Error then Nil else
-                  val span: Span = notice.span.let(placed(text, _)).or(Span.offset(0.z, 0))
-                  val error: harlequin.Diagnostic.Importance = harlequin.Diagnostic.Importance.Error
-                  List(harlequin.Diagnostic(span, notice.message, error))
-
-              checked.copy(diagnostics = checked.diagnostics + found)
 
           def compile(sources: Map[Text, Text])
           :   (Boolean, Map[Text, Data], List[Compiler.Notice]) =
@@ -376,8 +354,17 @@ object Checking:
       val parent: Classloader = classpath.classloader(Classloader.Delegation.Deferential)
       memory(parent, () => entered)
 
+    // Two compilers: one for units which turn on capture checking or separation checking, and
+    // one for every other. A compiler keeps the symbols it has read from the classpath from run
+    // to run, and a library's symbols read in a run without capture checking are not what
+    // capture checking needs: in one compiler, a unit capture checking would reject compiles
+    // once a unit without the feature has read the same symbols, as it does in any corpus.
+    // The second is made when a unit first needs it.
     @scala.caps.unsafe.untrackedCaptures
     var current: Warm = warm()
+
+    @scala.caps.unsafe.untrackedCaptures
+    var capturing: Optional[Warm] = Unset
 
     // The unit last entered under each name; the key of the unit the compiler holds under
     // each, which is nothing once a check has compiled another of the name over it; what the
@@ -388,6 +375,9 @@ object Checking:
 
     @scala.caps.unsafe.untrackedCaptures
     var held: Map[Text, Text] = Map()
+
+    @scala.caps.unsafe.untrackedCaptures
+    var heldCapturing: Map[Text, Text] = Map()
 
     @scala.caps.unsafe.untrackedCaptures
     var checks: Map[Text, SourceCode] = Map()
@@ -405,25 +395,63 @@ object Checking:
     def keyOf(code: Text, names: List[Text]): Text =
       Digests.of((code :: names.map { (name: Text) => units.at(name).let(_.key).or(t"") })*)
 
-    // A compiler with runs to spare: a fresh one, with the project's sources built into it,
-    // when this one's are spent, or anthology replaced it beneath us.
-    def room(): Unit =
-      if current.stale || current.spent >= limit then
-        current = warm()
-        held = Map()
-        built.reverse.each { (sources: Map[Text, Text]) => current.compile(sources) }
+    // The compiler for units with capture checking on, or for the rest, and what it holds.
+    def compiler(captured: Boolean): Warm =
+      if captured then capturing.or(current) else current
 
-    // The unit of a name in the compiler, where it compiled and the compiler holds another, or
+    def holding(captured: Boolean): Map[Text, Text] = if captured then heldCapturing else held
+
+    def hold(captured: Boolean, name: Text, key: Text): Unit =
+      if captured then heldCapturing = heldCapturing + Map(name -> key)
+      else held = held + Map(name -> key)
+
+    // A compiler with runs to spare: a fresh one, with the project's sources built into it,
+    // when this one's are spent, or anthology replaced it beneath us, or there is none yet.
+    def room(captured: Boolean): Unit =
+      def fresh(): Warm =
+        val made: Warm = warm()
+        built.reverse.each { (sources: Map[Text, Text]) => made.compile(sources) }
+        made
+
+      if captured then
+        val spent: Boolean = capturing.lay(true) { warm => warm.stale || warm.spent >= limit }
+
+        if spent then
+          capturing = fresh()
+          heldCapturing = Map()
+      else if current.stale || current.spent >= limit then
+        current = fresh()
+        held = Map()
+
+    // The unit of a name in a compiler, where it compiled and the compiler holds another, or
     // none: the units it names first, then itself.
-    def restore(name: Text): Unit =
+    def restore(captured: Boolean)(name: Text): Unit =
       units.at(name).let: (entry: Entry) =>
         val compiles: Boolean = enters.at(entry.key).let(_(0)).or(false)
 
-        if compiles && held.at(name).or(t"") != entry.key then
-          entry.names.each(restore(_))
+        if compiles && holding(captured).at(name).or(t"") != entry.key then
+          entry.names.each(restore(captured)(_))
           asked += 1
-          val (succeeded, _, _) = current.compile(Map(t"$name.scala" -> entry.unit))
-          held = held + Map(name -> (if succeeded then entry.key else t""))
+          val unit: Map[Text, Text] = Map(t"$name.scala" -> entry.unit)
+          val (succeeded, _, _) = compiler(captured).compile(unit)
+          hold(captured, name, if succeeded then entry.key else t"")
+
+    // A unit compiled through every phase as a source of its own name, once: what the
+    // compiler said of the same unit before, naming units which are the same, is the answer.
+    def compiled(own: Text, name: Text, unit: Text, names: List[Text])
+    :   (Boolean, Map[Text, Data]) =
+
+      val key: Text = keyOf(unit, names)
+      val captured: Boolean = later(unit)
+
+      enters.at(key).or:
+        room(captured)
+        names.each(restore(captured)(_))
+        asked += 1
+        val (succeeded, classes, _) = compiler(captured).compile(Map(name -> unit))
+        enters = enters + Map(key -> (succeeded, classes))
+        hold(captured, own, if succeeded then key else t"")
+        (succeeded, classes)
 
     // The checker captures the session, which `body` never outlives: it is vouched pure so
     // that `body` may take a plain `Checker`.
@@ -439,12 +467,42 @@ object Checking:
           val key: Text = Digests.of(t"check", depth, place, keyOf(code, names))
 
           checks.at(key).or:
-            room()
-            names.each(restore(_))
+            val captured: Boolean = later(code)
+            room(captured)
+            names.each(restore(captured)(_))
             asked += 1
             // The compile defines the object the unit declares, over any the compiler held.
-            if own != t"" then held = held + Map(own -> t"")
-            val source: SourceCode = current.check(code, mode, context)
+            if own != t"" then hold(captured, own, t"")
+            val checked: SourceCode = compiler(captured).check(code, mode, context)
+
+            // What a phase after the typer rejects, capture checking among them, is what a
+            // compile of the unit reports, where the typer found no fault in it. Its object is
+            // given another name for the compile: the frames of an animation share one, and a
+            // compiler which has compiled an object emits nothing for it when it is compiled
+            // again, so the name is kept for the unit which joins the session. The text is
+            // otherwise the same, so each diagnostic is at its place.
+            val erroneous: Boolean =
+              checked.diagnostics.exists(_.importance == harlequin.Diagnostic.Importance.Error)
+
+            val deferred: Boolean =
+              mode == Preamble.Mode.Compile && captured && context.absent && own != t""
+
+            val source: SourceCode = if !deferred || erroneous then checked else
+              val scratch: Text = t"${own}_checked"
+              val pattern: String = "(?m)^object "+own.s+" \\{"
+              val renamed: Text = code.s.replaceFirst(pattern, "object "+scratch.s+" {").nn.tt
+              asked += 1
+              val unit: Map[Text, Text] = Map(t"$scratch.scala" -> renamed)
+              val (_, _, notices) = compiler(captured).compile(unit)
+
+              val found: List[harlequin.Diagnostic] = notices.bind: (notice: Compiler.Notice) =>
+                if notice.importance != anthology.Importance.Error then Nil else
+                  val span: Span = notice.span.let(placed(code, _)).or(Span.offset(0.z, 0))
+                  val error: harlequin.Diagnostic.Importance = harlequin.Diagnostic.Importance.Error
+                  List(harlequin.Diagnostic(span, notice.message, error))
+
+              checked.copy(diagnostics = checked.diagnostics + found)
+
             checks = checks + Map(key -> source)
             source
 
@@ -454,15 +512,7 @@ object Checking:
           val key: Text = keyOf(unit, names)
           units = units + Map(own -> Entry(unit, key, names))
 
-          val (succeeded, classes) =
-            enters.at(key).or:
-              room()
-              names.each(restore(_))
-              asked += 1
-              val (succeeded, classes, _) = current.compile(Map(name -> unit))
-              enters = enters + Map(key -> (succeeded, classes))
-              held = held + Map(own -> (if succeeded then key else t""))
-              (succeeded, classes)
+          val (succeeded, classes) = compiled(own, name, unit, names)
 
           if succeeded then entered = entered + classes
           succeeded
@@ -470,10 +520,11 @@ object Checking:
         def run(name: Text): Unit = loader.on(name)
 
         def build(sources: Map[Text, Text], output: Text): List[Compiler.Notice] =
-          room()
+          room(false)
           asked += 1
           built = sources :: built
           val (_, classes, notices) = current.compile(sources)
+          capturing.let(_.compile(sources))
 
           classes.each: (path, data) =>
             Filing.replace(t"$output/$path".as[Path on Linux], data)
