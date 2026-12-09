@@ -129,6 +129,18 @@ object Embedding:
           t"def directory(): anticipation.Text = anticipation.Text(\"$samples\") }\n"
 
     private var features: List[Text] = Nil
+
+    // The features said so far, as the language imports which turn them on.
+    private def languageImports: Text =
+      features.map { (feature: Text) => t"import scala.language.$feature\n" }.join(t"")
+
+    // Whether a feature is on whose checking is a phase after the typer, as capture checking
+    // and separation checking are: a fragment the typer accepts may still be rejected, and
+    // would then fail to join the session without a word, so it is compiled through every
+    // phase, whether or not its preamble says `compile`.
+    private def checkedLater: Boolean =
+      features.has(t"experimental.captureChecking") ||
+        features.has(t"experimental.separationChecking")
     private var prepared: Boolean = false
     private var count: Int = 0
     private var problems0: List[Block] = Nil
@@ -254,7 +266,12 @@ object Embedding:
     :   Framing =
 
       if !session then
-        Framing(preamble.follows.map(fragment(_)).join(t"", t"\n", t"\n"), t"", wrapper, context)
+        // Outside a session harlequin wraps a fragment which has a context, and a language
+        // import may only be at the top of a file, so the features are turned on only where
+        // nothing is wrapped.
+        val language: Text = if context.absent then languageImports else t""
+        val followed: Text = preamble.follows.map(fragment(_)).join(t"", t"\n", t"\n")
+        Framing(language + followed, t"", wrapper, context)
       else
         val (fileScope, inner) = replayed
         enclosed(preamble, context, fileScope, inner)
@@ -270,11 +287,10 @@ object Embedding:
     :   Framing =
 
       val followed: List[Text] = preamble.follows.map(fragment(_))
-      // A `feature` is recorded (a checker which runs fragments turns it on) but not turned
-      // on in fuel's own compile: a feature whose checking is a phase after typer, such as
-      // capture checking, would reject in the session's full compile a fragment typer
-      // accepted, and fuel checks only as far as typer.
-      val imports: Text = fileScope.map { (line: Text) => t"$line\n" }.join(t"") + workingDirectory(preamble)
+      // Each `feature` said so far is a language import at the top of the unit, where alone
+      // one is allowed, before the imports of the session.
+      val scope: Text = fileScope.map { (line: Text) => t"$line\n" }.join(t"")
+      val imports: Text = languageImports + scope + workingDirectory(preamble)
       val opening: Text = t"object ${objectName(count)} {\n"
       val body: Text = (inner + followed).map { (text: Text) => t"$text\n" }.join(t"")
 
@@ -439,9 +455,11 @@ object Embedding:
       val context: Optional[harlequin.Scala.Context] = preamble.scalaContext
       val language: Text = preamble.language.or(info.head.or(t"scala"))
       // A fragment to be run is compiled through every phase, since it is run from what that
-      // emits; one only parsed cannot be.
+      // emits, and so is one checked under a feature whose checking follows the typer; one
+      // only parsed cannot be.
       val mode: Preamble.Mode =
-        if preamble.run && preamble.mode != Preamble.Mode.Parse then Preamble.Mode.Compile
+        if preamble.mode == Preamble.Mode.Parse then Preamble.Mode.Parse
+        else if preamble.run || checkedLater then Preamble.Mode.Compile
         else preamble.mode.or(Preamble.Mode.Typecheck)
 
       val wrapper: Int = context match

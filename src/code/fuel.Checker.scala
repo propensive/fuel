@@ -189,6 +189,57 @@ object Checking:
 
     recur(Nil)
 
+  // The language features a unit turns on, by the imports at its head (`import scala.language.…`,
+  // as `Embedding.ScalaCode` writes one for each `feature` a document has said).
+  private def features(code: Text): List[Text] =
+    val prefix: Text = t"import scala.language."
+
+    code.cut(t"\n").bind: (line: Text) =>
+      if line.starts(prefix) then List(line.skip(prefix.length).trim) else Nil
+
+  // A compile's notice is at its lines and columns, where a diagnostic of harlequin's is at an
+  // offset into the text, with a length: the one as the other.
+  private def placed(text: Text, span: Span): Span =
+    // The offset of a line's start: past that many line breaks.
+    def begins(line: Int, from: Int): Int =
+      if line <= 0 then from else
+        val next: Int = text.s.indexOf('\n', from)
+        if next < 0 then text.s.length else begins(line - 1, next + 1)
+
+    def at(line: Int, column: Int): Int = begins(line, 0) + column
+
+    val found: Optional[Span] =
+      span.startLine.let: startLine =>
+        span.startColumn.let: startColumn =>
+          val start: Int = at(startLine.n0, startColumn.n0)
+
+          val end: Int = span.endLine.lay(start): endLine =>
+            span.endColumn.lay(start) { endColumn => at(endLine.n0, endColumn.n0) }
+
+          Span.offset(start.z, (end - start).max(0))
+
+    found.or(span)
+
+  // Whether a unit has a feature on whose checking is a phase after the typer.
+  private def later(code: Text): Boolean =
+    val on: List[Text] = features(code)
+    on.has(t"experimental.captureChecking") || on.has(t"experimental.separationChecking")
+
+  // A context in which a unit's language features are on by setting. A language import turns
+  // a feature on for its own compilation unit, but the compiler takes a unit harlequin
+  // highlights (its source is named `<highlighting>`, as the compiler's own syntax
+  // highlighter names one) for a wrapper, and looks past it for the feature: so capture
+  // syntax would not parse there, nor captures be checked, whatever the unit imported.
+  private def featuring(context: Contexts.Context, code: Text): Contexts.Context =
+    val wanted: List[Text] = features(code)
+
+    if wanted.nil then context else
+      import dotty.tools.dotc.config.Settings.Setting.ChoiceWithHelp
+      given Contexts.Context = context
+      val setting = context.settings.language
+      val added = wanted.map { (feature: Text) => ChoiceWithHelp(feature.s, "") }.stdlib
+      context.fresh.setSetting(setting, setting.value ++ added)
+
   private def declared(code: Text): Text =
     val matcher: java.util.regex.Matcher = declaration.matcher(code.s).nn
     if matcher.find() then matcher.group(1).nn.tt else t""
@@ -228,21 +279,21 @@ object Checking:
     // pure, and outlives the block which made it.
     def warm(): Warm = scalac.on(classpath).session:
       val frontend: Scalac.Session.Frontend = compilation.frontend
-      given Scalac.Session.Frontend = frontend
-      import highlighting.sessionScala
 
-      // Compiled highlighting in the same session — every phase before bytecode generation,
-      // which is where capture checking reports — from the frontend the session gives of
-      // itself, as harlequin's own session highlighting is built.
-      val compiled: harlequin.Highlight = new harlequin.Highlight:
-        def depth: harlequin.Depth = harlequin.Depth.Compiled
+      // Highlighting in the same session, to a depth — as far as the typer, or every phase
+      // before bytecode generation, which is where capture checking reports — from the
+      // frontend the session gives of itself, as harlequin's own session highlighting is
+      // built, in a context which has the unit's language features turned on.
+      def highlighting(depth0: harlequin.Depth, context0: Contexts.Context): harlequin.Highlight =
+        new harlequin.Highlight:
+          def depth: harlequin.Depth = depth0
 
-        val compilation: Optional[harlequin.Highlight.Compilation] =
-          new harlequin.Highlight.Compilation:
-            def arguments: List[Text] = frontend.options
-            def classpath: Text = frontend.classpath
-            def compiler(): dotty.tools.dotc.Compiler = frontend.compiler
-            override def context(): Optional[Contexts.Context] = frontend.context
+          val compilation: Optional[harlequin.Highlight.Compilation] =
+            new harlequin.Highlight.Compilation:
+              def arguments: List[Text] = frontend.options
+              def classpath: Text = frontend.classpath
+              def compiler(): dotty.tools.dotc.Compiler = frontend.compiler
+              override def context(): Optional[Contexts.Context] = context0
 
       scala.caps.unsafe.unsafeAssumePure:
         new Warm:
@@ -253,16 +304,51 @@ object Checking:
             // untyped, which harlequin visits (`UnAssignedTypeException`) — falls back to the
             // compiler's own word: the fragment typechecked as far as the typer, its errors
             // reported as any fragment's are, and its tokens highlighted without types.
-            def typed(highlight: => SourceCode): SourceCode = caught(highlight) match
-              case source: SourceCode => source
-              case _                  => stopped(frontend, code, context, t"typer")
+            def typed(highlight: => SourceCode, within: Scalac.Session.Frontend): SourceCode =
+              caught(highlight) match
+                case source: SourceCode => source
+                case _                  => stopped(within, code, context, t"typer")
 
-            mode match
-              case Preamble.Mode.Typecheck => typed(harlequin.Scala.highlight(code, context))
-              case Preamble.Mode.Parse     => stopped(frontend, code, context, t"parser")
+            val featured: Contexts.Context = featuring(frontend.context, code)
+            val within: Scalac.Session.Frontend = frontend.copy(context = featured)
+
+            val checked: SourceCode = mode match
+              case Preamble.Mode.Parse =>
+                stopped(within, code, context, t"parser")
+
+              case Preamble.Mode.Typecheck =>
+                val highlight: harlequin.Highlight =
+                  highlighting(harlequin.Depth.Typechecked, featured)
+
+                typed(harlequin.Scala.highlight(code, context)(using highlight), within)
 
               case Preamble.Mode.Compile =>
-                typed(harlequin.Scala.highlight(code, context)(using compiled))
+                val highlight: harlequin.Highlight =
+                  highlighting(harlequin.Depth.Compiled, featured)
+
+                typed(harlequin.Scala.highlight(code, context)(using highlight), within)
+
+            // What a phase after the typer rejects, capture checking among them, the compiler
+            // does not say of a unit harlequin highlights, even with the feature on by
+            // setting. So a unit which has such a feature on, and which highlighting found no
+            // fault in, is compiled as a source of its own name, and what that reports is its
+            // diagnostics: the text is the same, so each is at its place.
+            val erroneous: Boolean =
+              checked.diagnostics.exists(_.importance == harlequin.Diagnostic.Importance.Error)
+
+            if mode != Preamble.Mode.Compile || !later(code) || erroneous then checked else
+              val own: Text = declared(code)
+              val name: Text = if own == t"" then t"fuel_fragment.scala" else t"$own.scala"
+              val text: Text = harlequin.Scala.preprocess(code, context)
+              val (_, _, notices) = compile(Map(name -> text))
+
+              val found: List[harlequin.Diagnostic] = notices.bind: (notice: Compiler.Notice) =>
+                if notice.importance != anthology.Importance.Error then Nil else
+                  val span: Span = notice.span.let(placed(text, _)).or(Span.offset(0.z, 0))
+                  val error: harlequin.Diagnostic.Importance = harlequin.Diagnostic.Importance.Error
+                  List(harlequin.Diagnostic(span, notice.message, error))
+
+              checked.copy(diagnostics = checked.diagnostics + found)
 
           def compile(sources: Map[Text, Text])
           :   (Boolean, Map[Text, Data], List[Compiler.Notice]) =

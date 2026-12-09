@@ -203,7 +203,10 @@ A fence may say how far the compiler takes it: `parse` (syntax alone), `typechec
 default when nothing is said) or `compile` (every phase, which is where capture checking
 reports); a fence which says a mode is checked by Fuel but never run by a checker which runs
 fences, so `typecheck` on its own marks one which opens a socket or a browser. `feature
-experimental.captureChecking` turns a language feature on from that fence onward. A fence
+experimental.captureChecking` turns a language feature on from that fence onward: its syntax
+is read, and since capture checking and separation checking report in a phase after the
+typer, every fence from there on is taken through every phase, whether or not it says
+`compile`, so that what they reject is reported, or shown under `errors show`. A fence
 joins the session when it compiled as its preamble asked; one marked `errors show` never does,
 and one which failed leaves only its imports.
 
