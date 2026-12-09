@@ -796,6 +796,37 @@ error oops
 
       . assert(_ == (1, 0))
 
+      test(m"a feature turns on its syntax, in the fragment which says it and those after"):
+        val first: Text = t"class File\ndef use(file: File^): Unit = ()\n"
+        val second: Text = t"```scala\ndef again(file: File^): Unit = use(file)\n```\n"
+        val on: Text = t"```scala fuel\nfeature experimental.captureChecking\n##\n$first```\n"
+        val off: Text = t"```scala\n$first```\n"
+        (problems(on + second).size, problems(off).size > 0)
+
+      . assert(_ == (0, true))
+
+      test(m"under capture checking a fragment the typer accepts is still checked"):
+        val leak: Text = t"def leak(file: File^): () -> Unit = () => { file.toString; () }\n"
+        val code: Text = t"class File\n$leak"
+        val on: Text = t"```scala fuel\nfeature experimental.captureChecking\n##\n$code```\n"
+        val shown: Text =
+          t"```scala fuel\nfeature experimental.captureChecking\nerrors show\n##\n$code```\n"
+
+        // What the problems say: a fragment whose capture syntax did not parse would be a
+        // problem too, of another kind.
+        val said: List[Text] = problems(on).bind:
+          case Block.Diagnostic(_, _, content, _, _, _) => content.map:
+            case Block.Paragraph(inlines) => Blocks.plain(inlines)
+            case _                        => t""
+
+          case _ =>
+            Nil
+
+        val captures: Boolean = said.exists(_.contains(t"capture set"))
+        (captures, problems(on).map(line(_)), problems(shown).size)
+
+      . assert(_ == (true, List(5), 0))
+
       test(m"a line marked as not compiling must not compile, and is noted"):
         val text: Text = t"```scala\nval n: Int = 1\nval m: Int = \"x\" // does not compile\n```\n"
 

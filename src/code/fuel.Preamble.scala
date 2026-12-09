@@ -74,7 +74,9 @@ import pyrocosm.{Block, Inline}
 //   typecheck                     # how far the compiler goes: `parse` (syntax alone),
 //                                 # `typecheck` (the default when none is said) or `compile`
 //                                 # (every phase, which is where capture checking reports)
-//   feature experimental.captureChecking   # a language import, this fragment onward
+//   feature experimental.captureChecking   # a language import, this fragment onward; under
+//                                 # capture or separation checking every fragment is
+//                                 # compiled through every phase, where they report
 //   run                           # compile the fragment and run it: what it writes to the
 //                                 # standard streams is shown beneath it, styled as it was;
 //                                 # an animation is run as its last frame, and what that
