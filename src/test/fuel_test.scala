@@ -2624,6 +2624,40 @@ class Counter extends caps.Mutable:
 
       . assert(_ == (none, List(t"update"), List(t"consume"), none, none, none))
 
+      test(m"every case of an enum is in the model, with parameters or without"):
+        val output7: Text =
+          scratch(t"fuel-api7")
+
+        val source: Text =
+          t"package enums\n\nenum Reason:\n  case Missing\n  case Invalid(detail: String)\n\n" +
+            t"enum Cell:\n  case Struct(row: Int)\n  case Value(text: String)\n  case Absent\n\n" +
+            t"object Flag:\n  enum Reason:\n    case Missing\n    case Invalid(detail: String)\n"
+
+        val notices: List[Compiler.Notice] =
+          Checking.session(classpath, Nil): (checker: Checker) =>
+            checker.build(Map(t"Enums.scala" -> source), output7)
+
+        val errors: List[Text] = notices.filter(_.importance == Importance.Error).map(_.toString.tt)
+        Inspection.failures()
+
+        Inspection.walk(List(output7), Nil, entries) match
+          case api: Api =>
+            val keys: List[Text] =
+              List
+                ( t"enums.Reason.Missing", t"enums.Reason.Invalid", t"enums.Cell.Absent",
+                  t"enums.Cell.Value", t"enums.Flag.Reason.Missing", t"enums.Flag.Reason.Invalid" )
+
+            val kinds: List[Optional[Api.Kind]] =
+              List(t"enums.Reason.Missing", t"enums.Cell.Absent").map: key =>
+                api(key).let(_.definition).let(_.kind)
+
+            (errors, keys.filter(api(_).absent), kinds, Inspection.failures()(0))
+
+          case _ =>
+            (errors, List(t"?"), List[Optional[Api.Kind]](), -1)
+
+      . assert(_ == (none, none, List(Api.Kind.Case, Api.Kind.Case), 0))
+
       test(m"a tracked class parameter is recorded as such, and written"):
         val output6: Text =
           scratch(t"fuel-api6")
