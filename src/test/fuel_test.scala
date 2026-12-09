@@ -827,6 +827,23 @@ error oops
 
       . assert(_ == (true, List(5), 0))
 
+      test(m"capture checking rejects a fragment after other documents have read the library"):
+        val plain: Text =
+          t"```scala\nimport soundness.*\nimport strategies.throwUnsafely\n" +
+            t"val total = safely(t\"1\".as[Int])\n```\n"
+
+        val captured: Text =
+          t"```scala fuel\nfeature experimental.captureChecking\nerrors show\n##\n" +
+            t"import soundness.*\nval count = safely(() => t\"thrice\".as[Int])\n```\n"
+
+        val options: List[Text] = List(t"-experimental")
+
+        Checking.session(classpath, options): (checker: Checker) =>
+          ( Doc.parse(t"doc/first.md", plain, checker, true).problems.size,
+            Doc.parse(t"doc/second.md", captured, checker, true).problems.size )
+
+      . assert(_ == (0, 0))
+
       test(m"a line marked as not compiling must not compile, and is noted"):
         val text: Text = t"```scala\nval n: Int = 1\nval m: Int = \"x\" // does not compile\n```\n"
 
