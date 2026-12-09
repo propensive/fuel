@@ -70,7 +70,8 @@ make run
     import temporaryDirectories.javaBaseTemporaryDirectory
     import strategies.throwUnsafely
 
-    val directory: Path on Linux = temporaryDirectory[Path on Linux] / t"$prefix-${Uuid().show}"
+    val id: Uuid = Uuid()(using capricious.Random.secure)
+    val directory: Path on Linux = temporaryDirectory[Path on Linux] / t"$prefix-${id.show}"
     directory.create[Directory]()
     directory.encode
 

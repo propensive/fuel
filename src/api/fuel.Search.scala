@@ -456,13 +456,13 @@ final class Search private (api: Api, lattice: Lattice):
       val ordinals: Array[Int] = ints(places.nn)
       names.put(name.nn, ordinals)
       val folded: String = name.nn.upper.s
-      all.add(Term(folded, sign(folded), ordinals))
+      all.add(new Term(folded, sign(folded), ordinals))
 
     keyed.forEach: (keyword, places) =>
       val ordinals: Array[Int] = ints(places.nn)
       keywords.put(keyword.nn, ordinals)
       val folded: String = keyword.nn.upper.s
-      all.add(Term(folded, sign(folded), ordinals))
+      all.add(new Term(folded, sign(folded), ordinals))
 
     val byLength: java.util.Comparator[Term] = (left, right) =>
       left.nn.folded.length - right.nn.folded.length
