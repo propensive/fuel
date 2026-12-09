@@ -220,6 +220,20 @@ object Checking:
 
     found.or(span)
 
+  // Whether a unit turns any language feature on. Its errors from the phases after the typer —
+  // a macro's, an inline method's — are not reported when harlequin compiles it, as they are
+  // for a unit with none, so they are taken from a compile of it as a source of its own.
+  private def featured(code: Text): Boolean = !features(code).nil
+
+  // Whether a unit's errors after the typer are taken from a compile of it: one to be compiled,
+  // under a language feature, with no context to be wrapped in, and declaring an object, by
+  // whose name it can be compiled apart from the session.
+  private def deferred
+    ( code: Text, mode: Preamble.Mode, context: Optional[harlequin.Scala.Context] )
+  :   Boolean =
+
+    mode == Preamble.Mode.Compile && featured(code) && context.absent && declared(code) != t""
+
   // Whether a unit has a feature on whose checking is a phase after the typer.
   private def later(code: Text): Boolean =
     val on: List[Text] = features(code)
@@ -312,11 +326,11 @@ object Checking:
             val featured: Contexts.Context = featuring(frontend.context, code)
             val within: Scalac.Session.Frontend = frontend.copy(context = featured)
 
-            // A unit under a feature whose checking follows the typer is taken only as far
-            // as the typer here: the checker compiles it as a source of its own for what the
-            // later phases say, which the compiler does not say of a unit harlequin highlights.
+            // A unit under any language feature is taken only as far as the typer here: the
+            // checker compiles it as a source of its own for what the later phases say, which
+            // the compiler does not say of such a unit when harlequin highlights it.
             val depth: harlequin.Depth =
-              if mode == Preamble.Mode.Compile && !(later(code) && context.absent)
+              if mode == Preamble.Mode.Compile && !deferred(code, mode, context)
               then harlequin.Depth.Compiled
               else harlequin.Depth.Typechecked
 
@@ -475,33 +489,34 @@ object Checking:
             if own != t"" then hold(captured, own, t"")
             val checked: SourceCode = compiler(captured).check(code, mode, context)
 
-            // What a phase after the typer rejects, capture checking among them, is what a
-            // compile of the unit reports, where the typer found no fault in it. Its object is
-            // given another name for the compile: the frames of an animation share one, and a
-            // compiler which has compiled an object emits nothing for it when it is compiled
-            // again, so the name is kept for the unit which joins the session. The text is
-            // otherwise the same, so each diagnostic is at its place.
+            // What a phase after the typer rejects in a unit under a language feature, capture
+            // checking among them, is what a compile of the unit reports, where the typer found
+            // no fault in it; the compile is in the compiler which checks captures only if the
+            // unit's features need it. Its object is given another name for the compile: the
+            // frames of an animation share one, and a compiler which has compiled an object
+            // emits nothing for it when it is compiled again, so the name is kept for the unit
+            // which joins the session. The text is otherwise the same, so each diagnostic is at
+            // its place.
             val erroneous: Boolean =
               checked.diagnostics.exists(_.importance == harlequin.Diagnostic.Importance.Error)
 
-            val deferred: Boolean =
-              mode == Preamble.Mode.Compile && captured && context.absent && own != t""
+            val source: SourceCode =
+              if !deferred(code, mode, context) || erroneous then checked else
+                val scratch: Text = t"${own}_checked"
+                val pattern: String = "(?m)^object "+own.s+" \\{"
+                val renamed: Text = code.s.replaceFirst(pattern, "object "+scratch.s+" {").nn.tt
+                asked += 1
+                val unit: Map[Text, Text] = Map(t"$scratch.scala" -> renamed)
+                val (_, _, notices) = compiler(captured).compile(unit)
 
-            val source: SourceCode = if !deferred || erroneous then checked else
-              val scratch: Text = t"${own}_checked"
-              val pattern: String = "(?m)^object "+own.s+" \\{"
-              val renamed: Text = code.s.replaceFirst(pattern, "object "+scratch.s+" {").nn.tt
-              asked += 1
-              val unit: Map[Text, Text] = Map(t"$scratch.scala" -> renamed)
-              val (_, _, notices) = compiler(captured).compile(unit)
+                val error: harlequin.Diagnostic.Importance = harlequin.Diagnostic.Importance.Error
 
-              val found: List[harlequin.Diagnostic] = notices.bind: (notice: Compiler.Notice) =>
-                if notice.importance != anthology.Importance.Error then Nil else
-                  val span: Span = notice.span.let(placed(code, _)).or(Span.offset(0.z, 0))
-                  val error: harlequin.Diagnostic.Importance = harlequin.Diagnostic.Importance.Error
-                  List(harlequin.Diagnostic(span, notice.message, error))
+                val found: List[harlequin.Diagnostic] = notices.bind: (notice: Compiler.Notice) =>
+                  if notice.importance != anthology.Importance.Error then Nil else
+                    val span: Span = notice.span.let(placed(code, _)).or(Span.offset(0.z, 0))
+                    List(harlequin.Diagnostic(span, notice.message, error))
 
-              checked.copy(diagnostics = checked.diagnostics + found)
+                checked.copy(diagnostics = checked.diagnostics + found)
 
             checks = checks + Map(key -> source)
             source
