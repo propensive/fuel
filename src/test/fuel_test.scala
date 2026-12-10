@@ -4342,6 +4342,24 @@ class Counter extends caps.Mutable:
         case code: Block.Code => List(code)
         case _                => Nil
 
+      def diagnostic(tone: Tone): Block =
+        Block.Diagnostic(tone, Unset, List(Block.paragraph(t"something")))
+
+      test(m"a compile with only warnings is not a failed one"):
+        faulty(List(diagnostic(Tone.Warning), diagnostic(Tone.Warning)))
+
+      . assert(_ == false)
+
+      test(m"a compile with a failure among its warnings is a failed one"):
+        faulty(List(diagnostic(Tone.Warning), diagnostic(Tone.Failure)))
+
+      . assert(_ == true)
+
+      test(m"a compile with no problems is not a failed one"):
+        faulty(Nil)
+
+      . assert(_ == false)
+
       test(m"a plain excerpt numbers the line and its neighbours, underlining the span"):
         codes(Excerpts.plain(text, 3, Block.Note.Style.Erroneous, 5, 11)).head.let:
           (code: Block.Code) =>
