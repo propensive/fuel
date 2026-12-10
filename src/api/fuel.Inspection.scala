@@ -975,8 +975,8 @@ object Inspection:
         else if symbol.isTypeDef then
           // An alias is bounds whose two ends are the same; a parameterised one a lambda.
           val aliased: TypeRepr = symbol.info match
-            case TypeBounds(lower, upper) if lower =:= upper => lower
-            case other                                       => other
+            case TypeBounds(lower, upper) if same(lower, upper) => lower
+            case other                                          => other
 
           val (params, rhs) = aliased match
             case TypeLambda(names, bounds, body) =>
@@ -1125,10 +1125,18 @@ object Inspection:
           record(parent, name, own, declaration, false, where)
           forward(parent, name, symbol)
 
+    // Whether a type's two bounds are the same type, as an alias's are. The compiler cannot
+    // compare some types outside a compilation, as it reads them here: gigantism's opaque
+    // `Term`, `Statement` and `Pattern`, and members which name them, fail an assertion where it
+    // looks for the class which encloses the comparison (`NoDenotation.owner`), and were left
+    // out of the model. Bounds which cannot be compared are not the same.
+    private def same(lower: TypeRepr, upper: TypeRepr): Boolean =
+      try lower =:= upper catch case _: AssertionError => false
+
     // An alias's right-hand side, a bound type's bounds, or nothing for an opaque type's
     // underlying (which is not the API).
     private def typeResult(repr: TypeRepr, flags: Flags): Optional[Syntax] = repr match
-      case TypeBounds(lower, upper) if lower =:= upper =>
+      case TypeBounds(lower, upper) if same(lower, upper) =>
         if flags.is(Flags.Opaque) then Unset else syntax(lower)
 
       case TypeBounds(lower, upper) =>
