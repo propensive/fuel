@@ -934,8 +934,14 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
     if config.classpath.nil
     then Out.println(t"fuel: no classpath is configured, so no fragment was compiled")
 
-    val result: Exit | CompileFailed.type = if progress.problems.nil then Exit.Ok else CompileFailed
+    val result: Exit | CompileFailed.type = if faulty(progress.problems) then CompileFailed else Exit.Ok
     result
+
+// Whether any of a compile's problems is a fault: a warning is reported, but a compile with
+// nothing worse than warnings did what its documents said, so it does not fail.
+private[fuel] def faulty(problems: List[Block]): Boolean = problems.exists:
+  case Block.Diagnostic(tone, _, _, _, _, _) => tone == Tone.Failure
+  case _                                     => true
 
 // What each section's file says, as the title its directory's section has; the problems — a
 // file which cannot be read or is not what the schema allows, in the language it was written
@@ -1415,7 +1421,7 @@ private def show(config: Workspace.Config, directory: Text, operand: Optional[Te
             Out.println(blank)
             renderer.blocks(doc.problems, width).each: (line: Teletype) => Out.println(line)
 
-          if doc.problems.nil then Exit.Ok else CompileFailed
+          if faulty(doc.problems) then CompileFailed else Exit.Ok
 
         case _ =>
           Out.println(t"fuel: ${unreadable.label} $path could not be read")
