@@ -844,6 +844,17 @@ error oops
 
       . assert(_ == (0, 0))
 
+      test(m"an error after the typer is shown under any language feature"):
+        val markdown: Text =
+          t"```scala\nimport scala.language.implicitConversions\n```\n" +
+            t"```scala fuel\ncompile\nerrors show\n##\n" +
+            t"inline def boom(): Int = scala.compiletime.error(\"boom\")\nval x = boom()\n```\n"
+
+        Checking.session(classpath, Nil): (checker: Checker) =>
+          Doc.parse(t"doc/later.md", markdown, checker, true).problems.size
+
+      . assert(_ == 0)
+
       test(m"a line marked as not compiling must not compile, and is noted"):
         val text: Text = t"```scala\nval n: Int = 1\nval m: Int = \"x\" // does not compile\n```\n"
 
