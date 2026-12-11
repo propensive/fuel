@@ -2172,6 +2172,67 @@ object Util:
 
       . assert(_ == (Api.Kind.TypeParam, Api.Kind.TypeParam, Api.Kind.Param))
 
+      // An alias's parameter has the variance its right-hand side uses it with, as a type
+      // lambda's does: `Pair[A]` is `(A, A)`, which is covariant in `A`.
+      test(m"a type has its kind: `*` if it has values, and its parameters if it takes them"):
+        ( entity(t"sample.Doc").let(_.template.let(_.typeKind)),
+          entity(t"sample.Shape").let(_.template.let(_.typeKind)),
+          entity(t"sample.Util.Pair").let(_.template.let(_.typeKind)),
+          entity(t"sample.Shape#A").let(_.template.let(_.typeKind)),
+          entity(t"sample.Util.Pair#A").let(_.template.let(_.typeKind)) )
+
+      . assert(_ == (t"*", t"[+A] =>> *", t"[+A] =>> *", t"*", t"*"))
+
+      test(m"what is no type has no kind"):
+        ( entity(t"sample.Util").let(_.definition.let(_.typeKind)),
+          entity(t"sample.Util.twice").let(_.definition.let(_.typeKind)) )
+
+      . assert(_ == (Unset, Unset))
+
+      test(m"a dependency's types have their kinds: `List` takes a type, and `Int` has values"):
+        val jar: Text = t"$here/out/fuel/launcher/assembly.dest/out.jar"
+
+        val result: Api | Throwable =
+          Checking.session(classpath, Nil): (checker: Checker) =>
+            checker.context.lay[Api | Throwable](Api.empty): context =>
+              Inspection.classpath(List(jar), context)
+
+        result match
+          case api: Api =>
+            def kind(key: Text): Optional[Text] = api(key).let(_.template.let(_.typeKind))
+
+            ( kind(t"scala.collection.immutable.List"),
+              kind(t"scala.Int"),
+              kind(t"scala.Function1"),
+              kind(t"scala.collection.IterableOps") )
+
+          case error: Throwable =>
+            error.toString.tt
+
+      . assert: kinds =>
+          kinds == (t"[+A] =>> *", t"*", t"[-T1, +R] =>> *", t"[+A, +CC[_], +C] =>> *")
+
+      test(m"a type's page says its kind beneath its signature, and a term's says none"):
+        def kinds(key: Text): List[Text] = api0(key).lay(List[Text]()): (entity: Api.Entity) =>
+          val scope: Scope = Scope.of(entity, Nil)
+          val page: List[Block] = ApiPages.page(api0, entity, Resolver(api0, scope), scope, Nil)
+
+          def kind(block: Block): List[Text] = block match
+            case Block.Paragraph(Inline.Textual(t"Kind ") :: (snippet: Inline.Snippet) :: Nil) =>
+              List(snippet.tokens.map(_.text).join)
+
+            case _ =>
+              Nil
+
+          // The block before each kind is the signature it is the kind of.
+          page.zip(page.skip(1)).bind:
+            case (_: Block.Code, block) => kind(block)
+            case _                      => Nil
+
+        (kinds(t"sample.Shape"), kinds(t"sample.Doc"), kinds(t"sample.Util"))
+
+      . assert(_ == (List(t"[+A] =>> *"), List(t"*"), Nil))
+
       test(m"a case class's field is its constructor's parameter, and stays a field"):
         entity(t"sample.Doc#title").let: (e: Api.Entity) =>
           (e.definition.let(_.kind), e.overloads.size, e.isParameter)
@@ -2937,6 +2998,12 @@ class Counter extends caps.Mutable:
 
         (paths, resolver.ambiguities)
 
+      test(m"a type which takes a type constructor says so in its kind, as its parameter does"):
+        ( umbrella(t"library.Deriving").let(_.template.let(_.typeKind)),
+          umbrella(t"library.Deriving#typeclass").let(_.template.let(_.typeKind)) )
+
+      . assert(_ == (t"[typeclass[_]] =>> *", t"[_] =>> *"))
+
       test(m"a named import brings its name alone, so what an umbrella exports is one entity"):
         umbrellaPaths
           ( List(t"import library.other"),
@@ -3556,14 +3623,14 @@ class Counter extends caps.Mutable:
 
           . or(Nil)
 
-        test(m"Doc's page draws its hierarchy after its signature, naming its parent as written"):
+        test(m"Doc's page draws its hierarchy after its signature and kind, its parent as written"):
           api0(t"sample.Doc").let: (entity: Api.Entity) =>
             val scope: Scope = Scope.of(entity, Nil)
             val page: List[Block] = ApiPages.page(api0, entity, Resolver(api0, scope), scope, Nil)
             val at: Optional[Ordinal] =
               page.where { case _: Block.Figure => true; case _ => false }
 
-            val after: Boolean = at.let { (at: Ordinal) => page.at(at - 1) }.lay(false):
+            val after: Boolean = at.let { (at: Ordinal) => page.at(at - 2) }.lay(false):
               case _: Block.Code => true
               case _             => false
 

@@ -167,7 +167,8 @@ object settings:
     "zeppelin-core",             // Zipfile: the TASTy within a jar
     "telekinesis-core",          // HTTP: whether an external link answers
     "telekinesis-jvm",
-    "urticose-core")             // Url
+    "urticose-core",             // Url
+    "gigantism-core")            // Kind: the kind of a type
   . map(component(soundness))
 
   // `fuel-client`: the daemon, its subcommands and the dashboard.

@@ -520,6 +520,13 @@ object Inspection:
 
       if isAny(upper) then above else Syntax.Infix(above, t"<:", syntax(upper))
 
+    // The kind of a type, unapplied, as gigantism writes it: `*` for a type which has values,
+    // and for a type constructor its parameters, each with its variance and its bounds, before
+    // the kind of its application, as `[+A] =>> *`. A kind the compiler cannot read is left
+    // unsaid.
+    private def kinded(repr: TypeRepr): Optional[Text] =
+      safely(reading(gigantism.Type(repr).kind.show))
+
     // A type parameter with its bounds, where they are not the trivial ones, and its variance.
     private def typeParam(symbol: Symbol): Syntax =
       val variance: Text =
@@ -944,7 +951,8 @@ object Inspection:
               val bounds: Optional[Syntax] = typeResult(param.info, param.flags)
 
               val declaration: Api.Declaration =
-                Api.Declaration(Api.Kind.TypeParam, Nil, Nil, bounds)
+                Api.Declaration
+                  ( Api.Kind.TypeParam, Nil, Nil, bounds, typeKind = kinded(param.typeRef) )
 
               record(parent, name, own, declaration, true, where)
             else
@@ -1014,7 +1022,8 @@ object Inspection:
                 rhs,
                 aliasOf     = aliasOf,
                 aliasParams = aliasParams,
-                exported    = flags.is(Flags.Exported) )
+                exported    = flags.is(Flags.Exported),
+                typeKind    = kinded(symbol.typeRef) )
 
           record(parent, name, own, declaration, true, where)
 
@@ -1023,8 +1032,11 @@ object Inspection:
               List.from(names).zip(List.from(bounds)).each: (param, bound) =>
                 val bounds: Optional[Syntax] = typeResult(bound, Flags.EmptyFlags)
 
+                // A lambda's parameter is no symbol: its kind is that of its upper bound, which
+                // is a lambda in its turn where the parameter takes arguments.
                 val declaration: Api.Declaration =
-                  Api.Declaration(Api.Kind.TypeParam, Nil, Nil, bounds)
+                  Api.Declaration
+                    ( Api.Kind.TypeParam, Nil, Nil, bounds, typeKind = kinded(bound.hi) )
 
                 record(typeForm(parent, name), param.tt, own, declaration, true, Unset)
 
@@ -1199,7 +1211,8 @@ object Inspection:
                 accepts      = accepts(primary),
                 parentShapes = parentShapes,
                 derives      = derivations(symbol),
-                uses         = usages(symbol) )
+                uses         = usages(symbol),
+                typeKind     = kinded(symbol.typeRef) )
 
           record(parent, name, own, declaration, true, where, bases(symbol))
           here.let: (here: Designator) => parameters(here, paramLists(primary), own)

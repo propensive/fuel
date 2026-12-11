@@ -106,7 +106,25 @@ object ApiPages:
     def link(key: Text): List[Inline] = api(key).lay(Inline.text(key)): (e: Api.Entity) =>
       List(Inline.Link(Inline.Destination.Local(e.url), Inline.text(e.name)))
 
-  // One declaration's section: its signature, what its format draws `beneath` it, a table of
+  // A kind, as it is written, as code: its names in the accent of types, its brackets as
+  // brackets, and the rest — `*`, `=>>`, a variance, the `<:` of a bound — as symbols.
+  def kind(written: Text): List[Token] =
+    def sort(char: Char): Token.Accent =
+      if char.isLetterOrDigit || char == '_' || char == '.' then Token.Accent.Typal
+      else if char == '[' || char == ']' || char == '(' || char == ')' then Token.Accent.Parens
+      else if char == ' ' then Token.Accent.Unparsed
+      else Token.Accent.Symbol
+
+    def recur(rest: Text, done: List[Token]): List[Token] =
+      rest.at(Prim).lay(done.reverse): (first: Char) =>
+        val accent: Token.Accent = sort(first)
+        val length: Int = rest.where(sort(_) != accent).lay(rest.length)(_.n0)
+        recur(rest.skip(length), Token(rest.keep(length), accent) :: done)
+
+    recur(written, Nil)
+
+  // One declaration's section: its signature, the kind of the type it declares, where it is
+  // one, what its format draws `beneath` them, a table of
   // its parameters — which belong to the signature of the type, where there is one, since a
   // class's are its constructor's; else to the term's — a table of the members `listed`, and
   // what its format puts `after` them.
@@ -126,9 +144,16 @@ object ApiPages:
     val own: List[Block.Row] =
       if ofType || page.entity.template.absent then page.rows(page.parameters) else Nil
 
-    val parameterTable: List[Block] = table(Phrases.parameter(), Phrases.kind(), own)
+    val noKind: List[Block] = Nil
+
+    val kinded: List[Block] =
+      if !ofType then noKind else declaration.typeKind.lay(noKind): (written: Text) =>
+        val label: Inline = Inline.Textual(t"${Phrases.kind()} ")
+        List(Block.Paragraph(List(label, code(page.api, kind(written)))))
+
+    val parameterTable: List[Block] = table(Phrases.parameter(), Phrases.typed(), own)
     val memberTable: List[Block] = table(Phrases.name(), Phrases.signature(), page.rows(listed))
-    signature :: beneath + parameterTable + memberTable + after
+    signature :: kinded + beneath + parameterTable + memberTable + after
 
   // An entity's sections as any format has them: one for its term and one for its type, each
   // with its members, and the signature of each further declaration of the name.

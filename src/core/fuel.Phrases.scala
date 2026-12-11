@@ -127,7 +127,8 @@ object Phrases:
 
   // An entity's page.
   val parameter: Phrase = en(t"Parameter") | fr(t"Paramètre") | de(t"Parameter")
-  val kind: Phrase = en(t"Type") | fr(t"Type") | de(t"Typ")
+  val typed: Phrase = en(t"Type") | fr(t"Type") | de(t"Typ")
+  val kind: Phrase = en(t"Kind") | fr(t"Sorte") | de(t"Art")
   val name: Phrase = en(t"Name") | fr(t"Nom") | de(t"Name")
   val signature: Phrase = en(t"Signature") | fr(t"Signature") | de(t"Signatur")
   val seeAlso: Phrase = en(t"See also") | fr(t"Voir aussi") | de(t"Siehe auch")

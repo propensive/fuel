@@ -361,7 +361,12 @@ and is read whole from the configuration, as Pyrocosm reads `serve` and `port`.
     inline and as a child, a duplicate entry, a nameless one, and an `info` over 140
     characters as it reads are failures at their lines (each compound's line found by walking
     the compounds and the file's lines together). Overloads are one page by design, and so
-    are a type and its companion. A parameter is an entity (`Kind.Param`, `Kind.TypeParam`),
+    are a type and its companion. A type's declaration has its *kind* too
+    (`Declaration.typeKind`, not its `kind`, which is the keyword it is declared with): what
+    gigantism's `Kind` writes for the type unapplied — `*` for a type which has values,
+    `[+A] =>> *` for `List` — read as the model is walked and kept as text, since a `Kind`
+    is the compiler's and does not outlive its session; a type's page says it on a line
+    beneath the signature. A parameter is an entity (`Kind.Param`, `Kind.TypeParam`),
     a member of the type form of what it parameterises (`quux.foo#bar`, `quux.Box#T`), so an
     overlay documents it as any member, `` `#bar` `` on `foo`'s page resolves to it, and
     `/api/quux.foo#bar` is a row's anchor; only the project's own are recorded, documenting
