@@ -4,6 +4,6 @@
 # column says which commit), and `make release` here refuses to run while one is pinned. The
 # build reads this file (`deps` in build.mill); `make sync-deps` and CI install what it names.
 # See propensive/.github for the whole flow.
-propensive/soundness	0.81.0
-propensive/pyrocosm	0.22.0
+propensive/soundness	0.82.0-448b260d5d81	bad413eb6fef42acc65296d96dc4cdc845583086
+propensive/pyrocosm	0.22.1-c696280446de	896e93cc8e293175cf5bdc1b4660d12069bf7f1b
 propensive/jiku	0.13.0
