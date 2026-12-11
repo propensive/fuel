@@ -364,9 +364,10 @@ and is read whole from the configuration, as Pyrocosm reads `serve` and `port`.
     are a type and its companion. A type's declaration has its *kind* too
     (`Declaration.typeKind`, not its `kind`, which is the keyword it is declared with): what
     gigantism's `Kind` writes for the type unapplied — `*` for a type which has values,
-    `[+A] =>> *` for `List` — read as the model is walked and kept as text, since a `Kind`
-    is the compiler's and does not outlive its session; a type's page says it on a line
-    beneath the signature. A parameter is an entity (`Kind.Param`, `Kind.TypeParam`),
+    `[+A] =>> *` for `List` — read as the model is walked and kept as syntax, since a `Kind`
+    is the compiler's and does not outlive its session, and so that a type which a bound
+    names is a link, as in a signature; a type's page says it on a line beneath the
+    signature. A parameter is an entity (`Kind.Param`, `Kind.TypeParam`),
     a member of the type form of what it parameterises (`quux.foo#bar`, `quux.Box#T`), so an
     overlay documents it as any member, `` `#bar` `` on `foo`'s page resolves to it, and
     `/api/quux.foo#bar` is a row's anchor; only the project's own are recorded, documenting

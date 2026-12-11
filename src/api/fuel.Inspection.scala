@@ -522,10 +522,63 @@ object Inspection:
 
     // The kind of a type, unapplied, as gigantism writes it: `*` for a type which has values,
     // and for a type constructor its parameters, each with its variance and its bounds, before
-    // the kind of its application, as `[+A] =>> *`. A kind the compiler cannot read is left
-    // unsaid.
-    private def kinded(repr: TypeRepr): Optional[Text] =
-      safely(reading(gigantism.Type(repr).kind.show))
+    // the kind of its application, as `[+A] =>> *`. It is syntax, as a signature is, so that a
+    // type a bound names is a link to its page. A kind the compiler cannot read is left unsaid.
+    private def kinded(repr: TypeRepr): Optional[Syntax] =
+      safely(reading(kindSyntax(gigantism.Type(repr).kind)))
+
+    // A bound which refers to its own parameter (`self <: Rival[self]`) is held by the compiler
+    // behind a reference it resolves late, which is resolved here, so that it is written as
+    // the parameter it is.
+    private def resolved(repr: TypeRepr): TypeRepr = repr match
+      case tpe: dotty.tools.dotc.core.Types.Type =>
+        given dotty.tools.dotc.core.Contexts.Context = context
+
+        val resolution: dotty.tools.dotc.core.Types.TypeMap =
+          new dotty.tools.dotc.core.Types.TypeMap:
+            def apply(tpe: dotty.tools.dotc.core.Types.Type): dotty.tools.dotc.core.Types.Type =
+              tpe match
+                case reference: dotty.tools.dotc.core.Types.LazyRef => apply(reference.ref)
+                case _                                              => mapOver(tpe)
+
+        Reflection.typeRepr(using quotes)(resolution(tpe))
+
+      case _ =>
+        repr
+
+    private def kindSyntax(kind: gigantism.Kind): Syntax = kind match
+      case gigantism.Kind.Constructor(parameters, result) =>
+        val clause: Syntax = Syntax.Sequence('[', parameters.map(kindParameter))
+        Syntax.Infix(clause, t"=>>", kindSyntax(result))
+
+      case gigantism.Kind.Proper(lower, upper) =>
+        bounded(Syntax.Symbolic(t"*"), resolved(lower.repr), resolved(upper.repr))
+
+      case _ =>
+        Syntax.Symbolic(t"?")
+
+    // A parameter of a kind: its variance, `±` where its constructor varies with it both ways,
+    // and its name, `_` where the compiler made one; then its own parameters, if an argument
+    // for it takes arguments, or else its bounds.
+    private def kindParameter(parameter: gigantism.Kind.Parameter): Syntax =
+      val sign: Text = parameter.variance match
+        case gigantism.Kind.Variance.Covariant     => t"+"
+        case gigantism.Kind.Variance.Contravariant => t"-"
+        case gigantism.Kind.Variance.Bivariant     => t"±"
+        case gigantism.Kind.Variance.Invariant     => t""
+
+      val written: Text = if parameter.name.starts(t"_$$") then t"_" else parameter.name
+      val name: Syntax = Syntax.Symbolic(t"$sign$written")
+
+      parameter.kind match
+        case gigantism.Kind.Constructor(parameters, _) =>
+          Syntax.Application(name, parameters.map(kindParameter), false)
+
+        case gigantism.Kind.Proper(lower, upper) =>
+          bounded(name, resolved(lower.repr), resolved(upper.repr))
+
+        case _ =>
+          Syntax.Infix(name, t"<:", Syntax.Symbolic(t"AnyKind"))
 
     // A type parameter with its bounds, where they are not the trivial ones, and its variance.
     private def typeParam(symbol: Symbol): Syntax =

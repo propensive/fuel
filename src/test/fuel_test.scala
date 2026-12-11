@@ -2175,11 +2175,14 @@ object Util:
       // An alias's parameter has the variance its right-hand side uses it with, as a type
       // lambda's does: `Pair[A]` is `(A, A)`, which is covariant in `A`.
       test(m"a type has its kind: `*` if it has values, and its parameters if it takes them"):
-        ( entity(t"sample.Doc").let(_.template.let(_.typeKind)),
-          entity(t"sample.Shape").let(_.template.let(_.typeKind)),
-          entity(t"sample.Util.Pair").let(_.template.let(_.typeKind)),
-          entity(t"sample.Shape#A").let(_.template.let(_.typeKind)),
-          entity(t"sample.Util.Pair#A").let(_.template.let(_.typeKind)) )
+        def kind(key: Text): Optional[Text] =
+          entity(key).let(_.template.let(_.typeKind.let(_.qualified)))
+
+        ( kind(t"sample.Doc"),
+          kind(t"sample.Shape"),
+          kind(t"sample.Util.Pair"),
+          kind(t"sample.Shape#A"),
+          kind(t"sample.Util.Pair#A") )
 
       . assert(_ == (t"*", t"[+A] =>> *", t"[+A] =>> *", t"*", t"*"))
 
@@ -2199,7 +2202,8 @@ object Util:
 
         result match
           case api: Api =>
-            def kind(key: Text): Optional[Text] = api(key).let(_.template.let(_.typeKind))
+            def kind(key: Text): Optional[Text] =
+              api(key).let(_.template.let(_.typeKind.let(_.qualified)))
 
             ( kind(t"scala.collection.immutable.List"),
               kind(t"scala.Int"),
@@ -2538,6 +2542,10 @@ object Exports:
       val umbrellaSource: Text = t"""package library
 
 trait Deriving[typeclass[_]]
+
+trait Holding[item <: Item]
+trait Rival[self <: Rival[self]]
+trait Loose[topic <: AnyKind]
 
 case class Item(name: String)
 
@@ -2999,10 +3007,33 @@ class Counter extends caps.Mutable:
         (paths, resolver.ambiguities)
 
       test(m"a type which takes a type constructor says so in its kind, as its parameter does"):
-        ( umbrella(t"library.Deriving").let(_.template.let(_.typeKind)),
-          umbrella(t"library.Deriving#typeclass").let(_.template.let(_.typeKind)) )
+        def kind(key: Text): Optional[Text] =
+          umbrella(key).let(_.template.let(_.typeKind.let(_.qualified)))
+
+        (kind(t"library.Deriving"), kind(t"library.Deriving#typeclass"))
 
       . assert(_ == (t"[typeclass[_]] =>> *", t"[_] =>> *"))
+
+      test(m"a kind keeps its parameters' bounds: a type's, its own parameter's, and any kind's"):
+        def kind(key: Text): Optional[Text] =
+          umbrella(key).let(_.template.let(_.typeKind.let(_.qualified)))
+
+        (kind(t"library.Holding"), kind(t"library.Rival"), kind(t"library.Loose"))
+
+      . assert: kinds =>
+          kinds ==
+            ( t"[item <: library.Item] =>> *",
+              t"[self <: library.Rival[self]] =>> *",
+              t"[topic <: AnyKind] =>> *" )
+
+      test(m"a type which a kind's bound names is a link to its page, and nothing else is"):
+        val scope: Scope = Scope(List(Designator(t"library")), Nil)
+
+        umbrella(t"library.Holding").let(_.template.let(_.typeKind)).lay(Nil): (kind: Syntax) =>
+          Signatures.tokens(kind, umbrella, scope).filter(_.link.present).map: (token: Token) =>
+            (token.text, token.link)
+
+      . assert(_ == List((t"Item", Inline.Destination.Local(t"/api/library.Item"))))
 
       test(m"a named import brings its name alone, so what an umbrella exports is one entity"):
         umbrellaPaths
