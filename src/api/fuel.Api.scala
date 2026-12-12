@@ -128,7 +128,11 @@ object Api:
       derives:     List[Syntax]     = Nil,
       uses:        List[Syntax]     = Nil,
       // What follows the keyword and the name, for a format whose signatures are words.
-      signature:   Optional[Signature] = Unset ):
+      signature:   Optional[Signature] = Unset,
+      // The kind of the type it declares, as gigantism writes one: `*` for a type which has
+      // values, `[+A] =>> *` for one which takes arguments first, each parameter with its
+      // variance and its bounds. Not its `kind`, which is the keyword it is declared with.
+      typeKind:    Optional[Syntax] = Unset ):
 
     // What is said of it but not written: what compiled it, an annotation, and that a member
     // without a body is abstract, as a class is written to be.
