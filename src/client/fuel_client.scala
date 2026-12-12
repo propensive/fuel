@@ -628,14 +628,13 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
   locally:
     // Fragments are compiled only against a configured classpath: without one there is
     // nothing to compile them against, and they are highlighted alone.
-    // A classpath entry that does not exist is reported once, and nothing is compiled against
-    // the rest: the compiler would fail on every fragment for want of the standard library.
+    // The classpath entries that do not exist are reported together, once, with what follows
+    // from their absence. Nothing is compiled against the rest: the compiler would fail on
+    // every fragment which needs a missing one, or for want of the standard library on them
+    // all. The API is still read from the entries which do exist, since a jar is read alone.
     val missing: List[Text] = config.classpath.filter(!onDisk(_))
-
-    missing.each: (entry: Text) =>
-      val text: Text = t"This classpath entry does not exist, so no fragment was compiled."
-      val location: Block.Location = Block.Location(entry)
-      progress.report(absent(location, text, 1))
+    val present: List[Text] = config.classpath.filter(onDisk(_))
+    if !missing.nil then progress.report(unavailable(config, missing, present))
 
     // What is wrong with the configuration's sections, or with its store.
     config.badSections.each: (reason: Text, code: fulminate.Bolt) =>
@@ -648,25 +647,25 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
     val documents: Int = config.documents.fold(0): (count, root) =>
       count + Compilation.files(root, config.library).size
 
-    val jars: Int = config.classpath.filter(_.ends(t".jar")).size
     progress.plan(Phase.Documents, documents)
     progress.plan(Phase.Links, 1)
     // Each language a corpus is translated into reads every document of it.
     config.tongues.each { (tongue: Text) => progress.plan(Phase.Reading(tongue), documents) }
 
-    if !config.classpath.nil && missing.nil then
-      progress.plan(Phase.Jars, jars)
+    // Whether fragments are compiled. A session that fails to open or to compile is a
+    // diagnostic of its own, and the documents are then compiled without it (tokenized,
+    // unchecked): the documents are still produced.
+    val checked: Boolean = !config.classpath.nil && missing.nil
 
-      if !config.sources.nil then
+    if !present.nil then
+      progress.plan(Phase.Jars, present.filter(_.ends(t".jar")).size)
+
+      if checked && !config.sources.nil then
         progress.plan(Phase.Build, 1)
         progress.plan(Phase.Inspect, 1)
         progress.plan(Phase.Pages, config.sources.size*8)
 
       if !config.overlays.nil then progress.plan(Phase.Overlays, 1)
-
-    // A session that fails to open or to compile is a diagnostic of its own, and the documents
-    // are then compiled without it (tokenized, unchecked): the documents are still produced.
-    val checked: Boolean = !config.classpath.nil && missing.nil
 
     // With an output directory, what the last compile kept is used wherever its inputs are
     // unchanged, unless `--force` says to compile everything again.
@@ -775,9 +774,18 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
 
     type Outcome = (Corpus, Apis, Map[Text, List[Block]], Text, Readings)
 
+    //
+    // Where a classpath entry is missing, the session is over the entries which exist and is
+    // only read from: the jars are walked, and the pages and the documents are made from the
+    // API they give, with every fragment highlighted alone and the project's sources unbuilt.
     def checking(): Outcome =
-      Checking.session(config.classpath, config.options): (checker: Checker) =>
-        val (apis, sources, spoken) = model(config, checker, progress)
+      Checking.session(present, config.options): (session: Checker) =>
+        val checker: Checker = if checked then session else Checker.tokenized
+
+        val read: Workspace.Config =
+          if checked then config else config.copy(classpath = present, sources = Nil)
+
+        val (apis, sources, spoken) = model(read, session, progress)
         val api: Api = apis.primary
         val key: Text = environment(sources, apis)
         val standard: List[Locator] = Scope.standardOf(config.options)
@@ -804,8 +812,12 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
         (entitled(written, titles), apis, pages, key, readings)
 
     val outcome: Optional[Outcome] =
-      if !checked then Unset else sheltered(checking()): (error: Throwable) =>
-        progress.report(failed(t"The fragments could not be compiled", error, 1))
+      if present.nil then Unset else sheltered(checking()): (error: Throwable) =>
+        val what: Text =
+          if checked then t"The fragments could not be compiled"
+          else t"The API could not be read from the classpath entries which exist"
+
+        progress.report(failed(what, error, 1))
         Unset
 
     val unchecked: Text = environment(t"", Apis.empty)
@@ -1551,6 +1563,44 @@ private def failed(what: Text, error: Throwable, variant: Int): Block =
 
 private def compiler(variant: Int): fulminate.Bolt =
   FuelBolts(FuelBolts.client, FuelBolts.compiler, variant)
+
+// The classpath entries which do not exist, as one diagnostic at the configuration which names
+// them, `↯/f.27.7.1`: how many they are, what their absence costs — every fragment's
+// compilation, and the API of what they hold, or the whole API where none exists — and which
+// they are.
+private def unavailable(config: Workspace.Config, missing: List[Text], present: List[Text])
+:   Block =
+
+  val count: Text =
+    if config.classpath.size == 1 then t"The classpath entry does not exist"
+    else if present.nil
+    then t"None of the ${config.classpath.size.show} classpath entries exists"
+    else if missing.size == 1
+    then t"One of the ${config.classpath.size.show} classpath entries does not exist"
+    else
+      t"${missing.size.show} of the ${config.classpath.size.show} classpath entries do not exist"
+
+  val api: Text =
+    if present.nil then t"There are no API pages, since the API is read from the classpath."
+    else
+      t"The API is read from the entries which do exist, so there are pages for what they " +
+        t"declare and none for what the missing entries do."
+
+  val sources: Text =
+    if config.sources.nil || present.nil then t""
+    else t" The project's own sources were not built, so they have no pages either."
+
+  val text: Text =
+    t"$count, so no fragment was compiled: the documents are highlighted, and not checked. " +
+      t"$api$sources"
+
+  val entries: List[Block.Item] = missing.map: (entry: Text) =>
+    Block.Item(List(Block.paragraph(entry)))
+
+  val location: Block.Location = Block.Location(t"${config.root}/.pyrocosm/fuel/config.tel")
+  val code: fulminate.Bolt = FuelBolts(FuelBolts.client, FuelBolts.missing, 1)
+  val content: List[Block] = List(Block.paragraph(text), Block.Listing(false, entries))
+  Block.Diagnostic(Tone.Failure, location, content, code = code)
 
 // A configured path which does not exist, as a diagnostic at it, with its code,
 // `↯/f.27.7.<variant>`: a classpath entry (1), a source directory (2) or an overlay directory
