@@ -79,7 +79,37 @@ given fuelBackstop: Backstop = new Backstop:
       Err.println(t"fuel: $label $message: ${described(error)}")
       frames(error).keep(8).each { (frame: Text) => Err.println(t"    at $frame") }
 
+      // A daemon which has run out of memory is not one to keep: what it holds is whatever
+      // was half-made when it failed, and the next command would fail as this one did, or wait
+      // for ever on a thread which died. It says how its heap is set, and then stops, so that
+      // the next command starts another.
+      if exhausted(error) then
+        val megabytes: Long = Runtime.getRuntime.nn.maxMemory/(1024L*1024L)
+
+        Err.println
+          ( t"fuel: the daemon's heap of ${megabytes.show} MB is exhausted, and it has stopped. " +
+              t"A larger one is set with FUEL_JAVA_OPTIONS, as FUEL_JAVA_OPTIONS=-Xmx12g, and " +
+              t"is the next daemon's" )
+
+        retire()
+
     DaemonFailed.exit
+
+// Whether a failure is the heap's exhaustion, or was caused by it.
+private[fuel] def exhausted(error: Throwable | Null): Boolean = error match
+  case null                        => false
+  case error: OutOfMemoryError     => true
+  case error: Throwable            => error.getCause != error && exhausted(error.getCause)
+
+// Stops the daemon a moment from now, once the command which failed has said so and ended.
+private def retire(): Unit =
+  val halt: Runnable = () =>
+    try Thread.sleep(500L) catch case _: InterruptedException => ()
+    Runtime.getRuntime.nn.halt(6)
+
+  val thread: Thread = Thread(null, halt, "fuel-retire", 0L)
+  thread.setDaemon(true)
+  thread.start()
 
 // Fuel's user interface, in one namespace: its subcommands, flags and settings.
 object ui:

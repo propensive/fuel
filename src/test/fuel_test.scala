@@ -6956,6 +6956,14 @@ entry .Channel
 
       . assert(_ == (1, 1))
 
+    suite(m"Exhaustion"):
+      test(m"a heap's exhaustion is told from another failure, and found beneath what it caused"):
+        val heap: Throwable = OutOfMemoryError("Java heap space")
+        val wrapped: Throwable = java.util.concurrent.ExecutionException(RuntimeException(heap))
+        (exhausted(heap), exhausted(wrapped), exhausted(RuntimeException("no")), exhausted(null))
+
+      . assert(_ == (true, true, false, false))
+
     suite(m"Bolt codes"):
       // A diagnostic's code, as it is written.
       def codes(blocks: List[Block]): List[Text] = blocks.map:
