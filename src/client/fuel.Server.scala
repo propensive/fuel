@@ -176,6 +176,21 @@ object Server:
 
     ()
 
+  // Lets go of what the last compile published for the languages the documents are translated
+  // into: the corpus and the API as each reads them, and everything rendered from those since.
+  // It is most of what a compile publishes — an API for every language — and a compile of
+  // everything is about to make it all again; kept until then, the daemon would hold two of
+  // each at once, which is more than the heap a single compile fits in. Until the compile
+  // publishes, every language reads the documents as they were written.
+  def withdraw(): Unit =
+    readings0 = Map()
+    demanded0 = Memo()
+    edition0.since(_ + 1L)
+    ()
+
+  // How many languages have a reading of their own published.
+  def readings: Int = readings0.size
+
   def corpus: Optional[Corpus] = corpus0
   def languages: List[Text] = languages0
 

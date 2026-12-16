@@ -6956,6 +6956,18 @@ entry .Channel
 
       . assert(_ == (1, 1))
 
+    suite(m"Withdrawal"):
+      test(m"a compile's readings are let go of when withdrawn, and the documents kept"):
+        val doc: Doc = Doc.parse(t"a.md", t"# A\n", Checker.tokenized, false, Unset, Linker.none, section = t"doc")
+        val corpus: Corpus = Corpus(List(Corpus.Section(t"doc", t"/r", List(doc))))
+        val reading: Server.Reading = Server.Reading(corpus, Apis.of(Api.empty))
+        Server.publish(corpus, languages = List(t"en", t"fr"), readings = Map(t"fr" -> reading))
+        val before: Int = Server.readings
+        Server.withdraw()
+        (before, Server.readings, Server.corpus.let(_.size), Server.corpus(t"fr").let(_.size))
+
+      . assert(_ == (1, 0, 1, 1))
+
     suite(m"Exhaustion"):
       test(m"a heap's exhaustion is told from another failure, and found beneath what it caused"):
         val heap: Throwable = OutOfMemoryError("Java heap space")

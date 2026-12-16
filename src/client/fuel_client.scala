@@ -916,6 +916,10 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
 
         (entitled(written, titles), apis, pages, key, readings)
 
+    // A compile of everything publishes every language's reading anew, and lets go of the
+    // last compile's first, so that the daemon never holds both: see `Server.withdraw`.
+    if !config.partial then Server.withdraw()
+
     val outcome: Optional[Outcome] =
       if present.nil then Unset else sheltered(checking()): (error: Throwable) =>
         val what: Text =
