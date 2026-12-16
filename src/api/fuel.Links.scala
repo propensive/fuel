@@ -52,15 +52,30 @@ object Links:
   private def bolt(variant: Int): fulminate.Bolt = FuelBolts(FuelBolts.api, FuelBolts.link, variant)
 
   def check(corpus: Corpus, api: Api, glossary: Glossary, external: Boolean = false): List[Block] =
-    check(corpus, Apis.of(api), glossary, external)
+    check(corpus, Apis.of(api), glossary, external, nowhere)
 
-  def check(corpus: Corpus, apis: Apis, glossary: Glossary, external: Boolean)
+  def check(corpus: Corpus, apis: Apis, glossary: Glossary, external: Boolean): List[Block] =
+    check(corpus, apis, glossary, external, nowhere)
+
+  // No document but those a corpus holds: what a compile of everything checks a link against.
+  private def nowhere: (Text, Text) -> Boolean = (section: Text, path: Text) => false
+
+  // `elsewhere` says whether a document the corpus does not hold exists all the same, by its
+  // section and its path: a partial compile holds only the documents it was asked for, and a
+  // link from one of them to another is to a document which is there, though the place on it
+  // which the link names cannot be checked.
+  def check
+    ( corpus:    Corpus,
+      apis:      Apis,
+      glossary:  Glossary,
+      external:  Boolean,
+      elsewhere: (Text, Text) => Boolean )
   :   List[Block] =
 
     corpus.sections.bind: (section: Corpus.Section) =>
       section.docs.bind: (doc: Doc) =>
         doc.references.bind: (reference: Linkage) =>
-          problem(corpus, apis, glossary, external, doc, reference).let(List(_)).or(Nil)
+          problem(corpus, apis, glossary, external, doc, reference, elsewhere).let(List(_)).or(Nil)
 
   private def problem
     ( corpus:    Corpus,
@@ -68,7 +83,8 @@ object Links:
       glossary:  Glossary,
       external:  Boolean,
       doc:       Doc,
-      reference: Linkage )
+      reference: Linkage,
+      elsewhere: (Text, Text) => Boolean )
   :   Optional[Block] =
 
     // The link as it was written, as far as the model keeps it, to underline on its line.
@@ -100,7 +116,8 @@ object Links:
             else failure(t"There is no `#$fragment` on `$path`.", bolt(1))
 
         case _ =>
-          failure(t"There is no document `$path` in the section `$section`.", bolt(2))
+          if elsewhere(section, path) then Unset
+          else failure(t"There is no document `$path` in the section `$section`.", bolt(2))
 
     reference.target match
       case Linkage.Target.Document(section, path, fragment) =>

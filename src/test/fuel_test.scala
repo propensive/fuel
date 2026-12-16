@@ -6798,6 +6798,126 @@ entry .Channel
 
       . assert(_ == t"un paquet")
 
+    suite(m"Partial compiles"):
+      val axes: Text =
+        t"format 2\ntree docs\naxis\n  name language\n  kind language\n  prefer own\n  value\n    name en\n  value\n    name fr\n    parent en\n    translation true\n  value\n    name fr/CA\n    parent fr\n"
+
+      // A store of two documents and an overlay, and the configuration of a guide and an API
+      // which reads it.
+      def configured(): Workspace.Config =
+        val home: Text = scratch(t"fuel-partial")
+        def write(path: Text, text: Text): Unit = writeFile(t"$home/.jiku/$path", text)
+
+        write(t"config.tel", axes)
+        write(t"data/_/guide/intro.md", t"# Getting started\n")
+        write(t"data/_/guide/more/other.md", t"# Other\n")
+        write(t"data/_/api/sample.tel", t"base sample\ninfo a sample package\n")
+
+        val depot: Depot = Depot.open(home, Nil)(0).or(panic(m"the store could not be opened"))
+
+        Workspace.Config
+          ( root      = home,
+            classpath = Nil,
+            documents = List(t"$home/docs/guide"),
+            options   = Nil,
+            overlays  = List(t"$home/docs/api"),
+            sections  = List((t"guide", t"$home/docs/guide")),
+            depot     = depot )
+
+      def relative(config: Workspace.Config, directory: Text, suffix: Text): List[Text] =
+        config.library.files(t"${config.root}/docs/$directory", suffix).map(_.skip(config.root.length + 1))
+
+      def part(config: Workspace.Config, words: Text*): Workspace.Config =
+        partly(config, config.root, words.to[List]) match
+          case config: Workspace.Config => config
+          case complaint: Text          => panic(m"the words were refused: $complaint")
+
+      def refused(config: Workspace.Config, words: Text*): Boolean =
+        partly(config, config.root, words.to[List]) match
+          case config: Workspace.Config => false
+          case complaint: Text          => true
+
+      test(m"a compile whose words name nothing is of everything, in every language"):
+        val config: Workspace.Config = part(configured(), t"--force")
+        (config.partial, config.tongues, relative(config, t"guide", t".md").size)
+
+      . assert(_ == (false, List(t"fr", t"fr-CA"), 2))
+
+      test(m"`--language` reads the languages named, and the one the documents are written in"):
+        val config: Workspace.Config = part(configured(), t"--language", t"fr")
+        (config.partial, config.spoken, config.tongues)
+
+      . assert(_ == (true, List(t"en", t"fr"), List(t"fr")))
+
+      test(m"`--language` with the language the documents are written in reads no other"):
+        val config: Workspace.Config = part(configured(), t"--language=en")
+        (config.partial, config.tongues)
+
+      . assert(_ == (true, Nil))
+
+      test(m"languages are separated by commas, and named as a tag or as the store has them"):
+        (part(configured(), t"--language", t"fr,fr-CA").tongues, part(configured(), t"--language", t"fr/CA").tongues)
+
+      . assert(_ == (List(t"fr", t"fr-CA"), List(t"fr-CA")))
+
+      test(m"a language the store does not have is refused, and so is `--language` alone"):
+        val config: Workspace.Config = configured()
+        (refused(config, t"--language", t"de"), refused(config, t"--language"))
+
+      . assert(_ == (true, true))
+
+      test(m"a document named is the only document listed, and no overlay is"):
+        val config: Workspace.Config = part(configured(), t"docs/guide/intro.md")
+        (config.partial, relative(config, t"guide", t".md"), relative(config, t"api", t".tel"))
+
+      . assert(_ == (true, List(t"docs/guide/intro.md"), Nil))
+
+      test(m"a directory named lists what is beneath it, however it is written"):
+        val config: Workspace.Config = part(configured(), t"./docs/guide/more/")
+        relative(config, t"guide", t".md")
+
+      . assert(_ == List(t"docs/guide/more/other.md"))
+
+      test(m"an overlay named is the only overlay listed, and a language's value is no path"):
+        val config: Workspace.Config = part(configured(), t"--language", t"fr", t"docs/api/sample.tel")
+        (relative(config, t"api", t".tel"), relative(config, t"guide", t".md"), config.tongues)
+
+      . assert(_ == (List(t"docs/api/sample.tel"), Nil, List(t"fr")))
+
+      test(m"a file named outright is still read by a partial compile"):
+        val config: Workspace.Config = part(configured(), t"docs/guide/intro.md")
+        config.library.text(t"${config.root}/docs/guide/more/other.md")
+
+      . assert(_ == t"# Other\n")
+
+      test(m"a path outside every section, and one where nothing is, are refused"):
+        val config: Workspace.Config = configured()
+        (refused(config, t"elsewhere/x.md"), refused(config, t"docs/guide/nothing.md"))
+
+      . assert(_ == (true, true))
+
+      test(m"a link to a document outside a partial compile is no problem if it is there"):
+        def doc(path: Text, text: Text): Doc =
+          Doc.parse(path, text, Checker.tokenized, false, Unset, Linker.none, section = t"doc")
+
+        val a: Doc = doc(t"a.md", t"[b](b.md#place)\n\n[c](c.md)\n")
+        val corpus: Corpus = Corpus(List(Corpus.Section(t"doc", t"/r", List(a))))
+
+        def lines(problems: List[Block]): List[Optional[Int]] = problems.map:
+          case Block.Diagnostic(_, location, _, _, _, _) => location.let(_.line)
+          case _                                      => Unset
+
+        val whole: List[Block] = Links.check(corpus, Apis.of(Api.empty), Glossary.none, false)
+
+        val partial: List[Block] =
+          Links.check
+            ( corpus, Apis.of(Api.empty), Glossary.none, false,
+              (section: Text, path: Text) => section == t"doc" && path == t"b.md" )
+
+        (lines(whole), lines(partial))
+
+      . assert(_ == (List(1, 3), List(3)))
+
     suite(m"Bolt codes"):
       // A diagnostic's code, as it is written.
       def codes(blocks: List[Block]): List[Text] = blocks.map:

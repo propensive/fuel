@@ -177,13 +177,47 @@ object Workspace:
       // Each section's file, by the section's directory.
       sectionFiles:    List[(Text, Text)]           = Nil,
       // The Jiku store which holds the documents within its tree, in each language.
-      depot:           Optional[Depot]              = Unset ):
+      depot:           Optional[Depot]              = Unset,
+      // What a partial compile is of: the files and directories it compiles alone, as
+      // `fuel compile <path>` names them; and whether it reads only some of the languages,
+      // as `--language` says. A compile of everything has neither.
+      only:            List[Text]                   = Nil,
+      narrowed:        Boolean                      = false ):
+
+    // Whether this is a compile of a part of the documentation, which checks that part and
+    // leaves the output, and what is served, as the last whole compile made them.
+    def partial: Boolean = !only.nil || narrowed
 
     // Where a file of the documentation is read from: the store, for what is in its working
     // tree, as the language the documents are written in has it, or as another does; and
-    // the filesystem for everything else.
-    def library: Library = depot.lay(Library.Disk)(_.library())
-    def library(tongue: Text): Library = depot.lay(Library.Disk)(_.library(tongue))
+    // the filesystem for everything else. A partial compile lists only its own files there.
+    def library: Library = within(whole)
+
+    def library(tongue: Text): Library =
+      within(depot.lay(Library.Disk: Library)(_.library(tongue)))
+
+    // The library with every file listed, whatever is compiled: what a link to a document
+    // outside a partial compile is checked against.
+    def whole: Library = depot.lay(Library.Disk: Library)(_.library())
+
+    private def within(library: Library): Library =
+      if only.nil then library else Library.Within(library, only)
+
+    // The same configuration, read in the languages named alone, with the language the
+    // documents are written in, which every other is read against.
+    def speaking(chosen: List[Text]): Config = depot.lay(this): (depot: Depot) =>
+      val kept: List[(Text, Text)] = depot.languages.filter: (language: (Text, Text)) =>
+        depot.original == language(0) || chosen.has(language(0)) || chosen.has(language(1))
+
+      copy(depot = depot.copy(languages = kept), narrowed = true)
+
+    // The languages which are read: the store's, the one the documents are written in first.
+    def spoken: List[Text] = depot.lay(Nil)(_.languages.map(_(0)))
+
+    // Whether the store has a language, named as a document's tag has it (`fr-CA`) or as
+    // the store's axis does (`fr/CA`).
+    def speaks(language: Text): Boolean = depot.lay(false):
+      _.languages.exists { (named: (Text, Text)) => named(0) == language || named(1) == language }
 
     // The languages the documents are translated into: the store's, but the one they are
     // written in.
