@@ -57,6 +57,19 @@ object Library:
     def directory(path: Text): Boolean =
       safely(path.as[Path on Linux]).lay(false)(Filing.directory(_))
 
+  // A library of which only some files are listed: those which are one of a few paths, or
+  // beneath one. It is what a partial compile reads, so that it compiles the documents and
+  // the overlays it was asked for and no others; a file named outright (a glossary, a
+  // section's file, a fixture) is still read, since what is compiled may need it.
+  class Within(library: Library, paths: List[Text]) extends Library:
+    def text(path: Text): Optional[Text] = library.text(path)
+
+    def files(directory: Text, suffix: Text): List[Text] =
+      library.files(directory, suffix).filter: (file: Text) =>
+        paths.exists { (path: Text) => file == path || file.starts(t"$path/") }
+
+    def directory(path: Text): Boolean = library.directory(path)
+
 trait Library:
   // The text of the file at a path, if there is one which can be read.
   def text(path: Text): Optional[Text]

@@ -79,7 +79,37 @@ given fuelBackstop: Backstop = new Backstop:
       Err.println(t"fuel: $label $message: ${described(error)}")
       frames(error).keep(8).each { (frame: Text) => Err.println(t"    at $frame") }
 
+      // A daemon which has run out of memory is not one to keep: what it holds is whatever
+      // was half-made when it failed, and the next command would fail as this one did, or wait
+      // for ever on a thread which died. It says how its heap is set, and then stops, so that
+      // the next command starts another.
+      if exhausted(error) then
+        val megabytes: Long = Runtime.getRuntime.nn.maxMemory/(1024L*1024L)
+
+        Err.println
+          ( t"fuel: the daemon's heap of ${megabytes.show} MB is exhausted, and it has stopped. " +
+              t"A larger one is set with FUEL_JAVA_OPTIONS, as FUEL_JAVA_OPTIONS=-Xmx12g, and " +
+              t"is the next daemon's" )
+
+        retire()
+
     DaemonFailed.exit
+
+// Whether a failure is the heap's exhaustion, or was caused by it.
+private[fuel] def exhausted(error: Throwable | Null): Boolean = error match
+  case null                        => false
+  case error: OutOfMemoryError     => true
+  case error: Throwable            => error.getCause != error && exhausted(error.getCause)
+
+// Stops the daemon a moment from now, once the command which failed has said so and ended.
+private def retire(): Unit =
+  val halt: Runnable = () =>
+    try Thread.sleep(500L) catch case _: InterruptedException => ()
+    Runtime.getRuntime.nn.halt(6)
+
+  val thread: Thread = Thread(null, halt, "fuel-retire", 0L)
+  thread.setDaemon(true)
+  thread.start()
 
 // Fuel's user interface, in one namespace: its subcommands, flags and settings.
 object ui:
@@ -182,7 +212,7 @@ object ui:
       ( "language",
         false,
         Nil,
-        "the language the recording given to --align is in (en, fr, de, …; English unless said), whose models Montreal Forced Aligner aligns it with" )
+        "for `compile`, the languages to read the documents in, as fr or fr,de (all of them unless said; the one they are written in alone, if it is named alone); for a recording, the language the one given to --align is in (English unless said)" )
 
   val Said =
     Flag[Text]
@@ -458,10 +488,17 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
     case ui.Search() :: rest =>
       ambient(searchApi(rest.map(_()).filter(!_.starts(t"--")).join(t" ")))
 
-    case ui.Compile() :: _ =>
+    // `fuel compile [--language <languages>] [<path>…]`: everything, or a part of it: the
+    // documents and the overlays at the paths named, read in the languages named.
+    case ui.Compile() :: rest =>
       val config: Workspace.Config = Workspace.load(directory)
       val force: Boolean = ui.Force().present
-      ambient(compile(config, force))
+
+      // Registered here, so that it is offered and documented; its value is a word of the
+      // command line, as its operands are.
+      ui.Spoken()
+      val words: List[Text] = rest.map(_())
+      ambient(compile(config, force, directory, words))
 
     // `fuel sync github <owner/repo>`: attach the repository's issues, fetch them now, and keep
     // them fresh while serving; `fuel sync` alone fetches every attached target's again.
@@ -540,6 +577,74 @@ private def sync
 
     Sync.watch(cache, token)
     if failed then SyncFailed else Exit.Ok
+
+// What a compile's words ask for of a configuration: all of it, where they name no path and
+// no language; a part of it, where they do; or what is wrong with what they name.
+//
+// A path is a document, an overlay, or a directory of them, written from the directory the
+// command is run in, and must be within a section's directory. A language is one the store
+// has; several are separated by commas, and the language the documents are written in is read
+// whichever are named, since every other is read against it.
+private[fuel] def partly(config: Workspace.Config, directory: Text, words: List[Text])
+:   Workspace.Config | Text =
+
+  val flag: Text = t"--language"
+
+  val operands: List[Text] = words.indexed.filter: (word: Text, index: Ordinal) =>
+    !word.starts(t"-") && !before(words, index).lay(false)(_ == flag)
+
+  . map(_(0))
+
+  val named: List[Text] = words.indexed.bind: (word: Text, index: Ordinal) =>
+    if before(words, index).lay(false)(_ == flag) then word.cut(t",").filter(_ != t"")
+    else if word.starts(t"$flag=") then word.skip(flag.length + 1).cut(t",").filter(_ != t"")
+    else Nil
+
+  val wanting: Boolean = words.reverse.head.lay(false)(_ == flag)
+
+  def clean(path: Text): Text =
+    val whole: Text = absolute(directory, if path.starts(t"./") then path.skip(2) else path)
+    if whole.ends(t"/") && whole.length > 1 then whole.keep(whole.length - 1) else whole
+
+  val paths: List[Text] = operands.map(clean(_))
+  val roots: List[Text] = (config.documents + config.overlays + config.sections.map(_(1))).distinct
+
+  def placed(path: Text): Boolean = roots.exists: (root: Text) =>
+    path == root || path.starts(t"$root/") || root.starts(t"$path/")
+
+  def exists(path: Text): Boolean =
+    config.whole.directory(path) || config.whole.text(path).present
+    || roots.exists { (root: Text) => config.whole.files(root, t"").exists(_.starts(t"$path/")) }
+
+  val unknown: List[Text] = named.filter(!config.speaks(_))
+  val outside: List[Text] = paths.filter(!placed(_))
+  val missing: List[Text] = paths.filter(placed(_)).filter(!exists(_))
+
+  def quoted(texts: List[Text]): Text = texts.map { (text: Text) => t"`$text`" }.join(t", ")
+
+  if wanting then t"`$flag` names no language"
+  else if !named.nil && config.depot.absent
+  then t"`$flag` names a language, but the documents are in no Jiku store, and so in one language"
+  else if !unknown.nil
+  then t"the store has no language ${quoted(unknown)}: its languages are ${quoted(config.spoken)}"
+  else if !outside.nil then t"${quoted(outside)} is not within a section of the documentation"
+  else if !missing.nil then t"there is nothing at ${quoted(missing)}"
+  else
+    val within: Workspace.Config = if paths.nil then config else config.copy(only = paths)
+    if named.nil then within else within.speaking(named)
+
+private def compile(config0: Workspace.Config, force: Boolean, directory: Text, words: List[Text])
+  ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
+:   Exit | NoDocuments.type | CompileFailed.type | Tool.UsageError.type =
+
+  partly(config0, directory, words) match
+    case complaint: Text =>
+      Out.println(t"fuel: ${usage(10).label} $complaint")
+      Out.println(t"fuel: usage: fuel compile [--force] [--language <language>[,<language>…]] [<path>…]")
+      Tool.UsageError
+
+    case config: Workspace.Config =>
+      compile(config, force)
 
 private def compile(config: Workspace.Config, force: Boolean)
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
@@ -811,6 +916,10 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
 
         (entitled(written, titles), apis, pages, key, readings)
 
+    // A compile of everything publishes every language's reading anew, and lets go of the
+    // last compile's first, so that the daemon never holds both: see `Server.withdraw`.
+    if !config.partial then Server.withdraw()
+
     val outcome: Optional[Outcome] =
       if present.nil then Unset else sheltered(checking()): (error: Throwable) =>
         val what: Text =
@@ -855,7 +964,16 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
     val api: Api = apis.primary
 
     // Every link, now that every target is known.
-    val links: List[Block] = Links.check(corpus, apis, glossary, config.checkLinks)
+    // A partial compile has only its own documents: a link from one of them to another
+    // document is to one which is there, if the whole library has it.
+    val everything: Library = config.whole
+
+    def elsewhere(section: Text, path: Text): Boolean =
+      config.partial && config.sections.filter(_(0) == section).head.lay(false):
+        (name: Text, root: Text) => everything.text(t"$root/$path").present
+
+    val links: List[Block] =
+      Links.check(corpus, apis, glossary, config.checkLinks, elsewhere(_, _))
     progress.reports(links)
     progress.finish(Phase.Links)
 
@@ -875,19 +993,33 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
 
       . to[Map]
 
-    Server.publish
-      ( corpus, api, outcome.let(_(2)).or(Map()), config.imports,
-        glossaryPage(glossary, languages.head, apis), Scope.standardOf(config.options), glossary,
-        apis.others, languages, glossaried )
+    // A partial compile checks its part, and replaces nothing: what the daemon serves, and
+    // what the output directory holds, are still the last whole compile's.
+    if !config.partial then
+      Server.publish
+        ( corpus, api, outcome.let(_(2)).or(Map()), config.imports,
+          glossaryPage(glossary, languages.head, apis), Scope.standardOf(config.options), glossary,
+          apis.others, languages, glossaried )
 
-    fuel.Help.publish(config.root)
+      fuel.Help.publish(config.root)
 
     corpus.sections.each: (section: Corpus.Section) =>
-      Out.println(t"${section.name}: ${section.docs.size.show} documents from ${section.root}")
+      if !config.partial || !section.docs.nil then
+        Out.println(t"${section.name}: ${section.docs.size.show} documents from ${section.root}")
+
+    if config.partial then
+      val languages: Text =
+        if !config.narrowed then t"" else
+          val read: List[Text] = config.spoken
+          t", read in ${read.map { (language: Text) => t"`$language`" }.join(t", ")}"
+
+      Out.println
+        ( t"fuel: a partial compile$languages: what is served and the output directory are as " +
+            t"the last whole compile left them" )
 
     // The output: every document, by its section's directory relative to the project root,
     // and the manifest.
-    store.let: (store: Store) =>
+    if !config.partial then store.let: (store: Store) =>
       corpus.sections.each: (section: Corpus.Section) =>
         val directory: Text =
           if section.root.starts(t"${config.root}/") then section.root.skip(config.root.length + 1)

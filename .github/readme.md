@@ -17,6 +17,8 @@ the subcommands and configuration files every Pyrocosm tool shares are fuel's to
 ```sh
 fuel compile       # compile the configured directories of Markdown documents
 fuel compile --force  # the same, ignoring what the output directory keeps
+fuel compile doc/guide/intro.md doc/api  # a part of it: one document, and a directory's overlays
+fuel compile --language en  # in the language the documents are written in, and no other
 fuel serve         # serve the compiled documents at http://localhost:8090/fuel/, in the background
 fuel serve stop    # stop serving them
 fuel show doc/x.md # one document, set in the terminal: justified, hyphenated, highlighted
@@ -57,6 +59,22 @@ CommonMark, and converts it to Pyrocosm blocks: a fenced block whose info string
 shown plain under its own language name. The result is kept in the daemon, and `fuel serve` (or
 a bare `serve` in the configuration) shows it: every section's documents, by title, beside the
 chosen document. A document's title is its first level-one heading, else its filename.
+
+A compile may be of a part of the documentation, which is quicker where the whole is large and
+one document is being written. A path — a document, an overlay, or a directory of them, written
+from the directory the command is run in — compiles what is there and nothing else, and
+several may be named. `--language` names the languages to read the documents in, where a Jiku
+store holds them in more than one, separated by commas (`--language fr,de`, each as a
+document's tag has it or as the store does, `pt-BR` or `pt/BR`): the language they are written
+in is always read, since every other is read against it, and is read alone if it is the one
+named. The two may be given together. A partial compile checks what it compiles exactly as a
+whole one does — its fences against the same classpath, its overlays against the same API, its
+links against every document there is, though not the place a link names on a document outside
+the part — reports the same problems, and exits with the same status; it reads what the output
+directory keeps, so only what has changed is compiled. It replaces nothing: what `fuel serve`
+shows and what the output directory holds are still the last whole compile's. A path outside
+every section, a path where nothing is, and a language the store does not have are a command
+line fuel did not understand (status 2).
 
 The documents are configured as *sections*. A `section` is a name and a directory, and holds
 what else is found in that directory beneath it: perhaps the file there which says what a
