@@ -246,10 +246,18 @@ object Server:
     stamp(path).lay(tree): (size: Long, modified: Long) =>
       hashes((entry, size, modified))(tree)
 
-  // A jar's model, walked once per version of the jar.
+  // A jar's model, walked once per version of the jar. The model of a version the jar no
+  // longer is, is let go: a jar which is built again and again while the daemon runs (a
+  // project's own, between one compile of its documentation and the next) would otherwise
+  // leave a whole API in the heap each time, until there is no heap left.
   def jar(path: Text, shadowed: List[Text] = Nil)(walk: => Api): Api =
     val modified: Long = unsafely(path.as[Path on Linux].modified[Long]())
-    jars((t"$path ${shadowed.join(t",")}", modified))(walk)
+    val name: Text = t"$path ${shadowed.join(t",")}"
+    jars.forget { (key: (Text, Long)) => key(0) == name && key(1) != modified }
+    jars((name, modified))(walk)
+
+  // How many models are kept: one for each jar as it now is, and the JDK's.
+  def models: Int = jars.size
 
   // The JDK's model, walked once per runtime, which does not change while the daemon runs.
   def jdk(walk: => Api): Api =
@@ -284,3 +292,14 @@ final class Memo[key, value]():
         if table.at(key).present then table else table.define(key, fresh)
 
     table.at(key).or(fresh).value
+
+  // Lets go of the value of every key `stale` says, so that nothing here keeps it from being
+  // collected; a key asked for again is computed again.
+  def forget(stale: key -> Boolean): Unit =
+    cells.since: (table: Map[key, Cell]) =>
+      table.to[List].filter { (key: key, cell: Cell) => !stale(key) }.to[Map]
+
+    ()
+
+  // How many keys have a value, or are having one computed.
+  def size: Int = cells().size

@@ -6918,6 +6918,44 @@ entry .Channel
 
       . assert(_ == (List(1, 3), List(3)))
 
+    suite(m"Kept models"):
+      test(m"a value is computed once for its key, and again once it is forgotten"):
+        val memo: Memo[(Text, Long), Int] = Memo()
+        var count: Int = 0
+        def next(): Int = { count += 1; count }
+
+        val first: Int = memo((t"a.jar", 1L))(next())
+        val again: Int = memo((t"a.jar", 1L))(next())
+        memo.forget { (key: (Text, Long)) => key(0) == t"a.jar" }
+        val after: Int = memo((t"a.jar", 1L))(next())
+        (first, again, after, memo.size)
+
+      . assert(_ == (1, 1, 2, 1))
+
+      test(m"only the keys said to be stale are forgotten"):
+        val memo: Memo[(Text, Long), Int] = Memo()
+        memo((t"a.jar", 1L))(1)
+        memo((t"a.jar", 2L))(2)
+        memo((t"b.jar", 1L))(3)
+        memo.forget { (key: (Text, Long)) => key(0) == t"a.jar" && key(1) != 2L }
+        (memo.size, memo((t"a.jar", 2L))(0), memo((t"b.jar", 1L))(0))
+
+      . assert(_ == (2, 2, 3))
+
+      test(m"a jar built again leaves one model in the daemon, not two"):
+        val jar: Text = t"${scratch(t"fuel-models")}/library.jar"
+        writeFile(jar, t"one")
+        val before: Int = Server.models
+        Server.jar(jar)(Api.empty)
+        val once: Int = Server.models
+        java.io.File(jar.s).setLastModified(1000L)
+        Server.jar(jar)(Api.empty)
+        java.io.File(jar.s).setLastModified(2000000L)
+        Server.jar(jar)(Api.empty)
+        (once - before, Server.models - before)
+
+      . assert(_ == (1, 1))
+
     suite(m"Bolt codes"):
       // A diagnostic's code, as it is written.
       def codes(blocks: List[Block]): List[Text] = blocks.map:
