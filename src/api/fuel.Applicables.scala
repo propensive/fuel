@@ -404,10 +404,10 @@ object Applicables:
         val anyClass: Api.Declaration = Api.Declaration(Api.Kind.Class, List(t"abstract"))
         base.define(any, Api.Entity(Designator.top(scalaKey), t"Any", false, Unset, anyClass))
 
-    // Each entity is replaced where it is, so the map keeps its order.
-    val decorated: Map[Text, Api.Entity] =
-      withAny.keys.to[List].fold(withAny): (acc: Map[Text, Api.Entity], key: Text) =>
-        acc.at(key).lay(acc): (entity: Api.Entity) =>
+    // Built in one pass, as `Api.merge` builds its map.
+    val decorated: Map[Text, Api.Entity] = Map.build[Text, Api.Entity]: registry =>
+      withAny.keys.to[List].each: (key: Text) =>
+        withAny.at(key).let: (entity: Api.Entity) =>
           // One satisfied by several givens is listed once, by the nearest.
           val extensions: List[Api.Applicable] =
             found.at(key).or(Nil).map(_(1))
@@ -422,6 +422,6 @@ object Applicables:
             . order { (p: Provider) => (reach(keyOf(p.entity.parent), entity), p.key) }
             . map(_.key)
 
-          acc.define(key, entity.copy(extensions = extensions, givens = known))
+          registry(key) = entity.copy(extensions = extensions, givens = known)
 
     api.copy(entities = decorated).relinked

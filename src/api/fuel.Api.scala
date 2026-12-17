@@ -461,18 +461,23 @@ case class Api(entities: Map[Text, Api.Entity], format: Format = ScalaFormat):
   // Two models as one: an entity in both keeps the project's own declaration, and its members
   // are those of either; the members are relinked afterwards.
   def merge(other: Api): Api =
-    val combined: Map[Text, Api.Entity] =
-      other.entities.keys.to[List].fold(entities): (acc: Map[Text, Api.Entity], key: Text) =>
-        other.entities.at(key).lay(acc): (entity: Api.Entity) =>
-          val merged: Api.Entity = acc.at(key).lay(entity): (existing: Api.Entity) =>
-            if entity.own && !existing.own then entity.copy(doc = existing.doc.or(entity.doc))
-            else
-              existing.copy
-                ( definition = existing.definition.or(entity.definition),
-                  template   = existing.template.or(entity.template),
-                  overloads  = existing.overloads + entity.overloads )
+    def merged(existing: Api.Entity, entity: Api.Entity): Api.Entity =
+      if entity.own && !existing.own then entity.copy(doc = existing.doc.or(entity.doc))
+      else
+        existing.copy
+          ( definition = existing.definition.or(entity.definition),
+            template   = existing.template.or(entity.template),
+            overloads  = existing.overloads + entity.overloads )
 
-          acc.define(key, merged)
+    // Built in one pass: a map is copied whole by each `define`, which over every entity is
+    // quadratic.
+    val combined: Map[Text, Api.Entity] = Map.build[Text, Api.Entity]: registry =>
+      entities.keys.to[List].each: (key: Text) =>
+        entities.at(key).let: (existing: Api.Entity) =>
+          registry(key) = other.entities.at(key).lay(existing)(merged(existing, _))
+
+      other.entities.keys.to[List].each: (key: Text) =>
+        if entities.at(key).absent then other.entities.at(key).let(registry(key) = _)
 
     copy(entities = combined).relinked
 
@@ -484,12 +489,12 @@ case class Api(entities: Map[Text, Api.Entity], format: Format = ScalaFormat):
 
     val children: Map[Text, List[(Text, Api.Entity)]] = entities.values.bind(parented).group(_(0))
 
-    // Each entity is replaced where it is, so the map keeps its order.
-    val linked: Map[Text, Api.Entity] =
-      entities.keys.to[List].fold(entities): (acc: Map[Text, Api.Entity], key: Text) =>
-        acc.at(key).lay(acc): (entity: Api.Entity) =>
+    // Built in one pass, as `merge` builds its map.
+    val linked: Map[Text, Api.Entity] = Map.build[Text, Api.Entity]: registry =>
+      entities.keys.to[List].each: (key: Text) =>
+        entities.at(key).let: (entity: Api.Entity) =>
           val known: List[Api.Entity] = children.at(key).or(Nil).map(_(1))
-          acc.define(key, entity.copy(members = known.order(_.name).map(_.key)))
+          registry(key) = entity.copy(members = known.order(_.name).map(_.key))
 
     copy(entities = linked)
 
