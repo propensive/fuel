@@ -37,8 +37,9 @@ import scala.tasty.inspector as sti
 
 import soundness.*
 
-import dysasymptotics.{linearAccess, linearSize}
-import stenography.{Bindings, Designator, Syntax}
+import dysasymptotics.{linearAccess, linearEdit, linearSize}
+import stenography.Syntax
+import stenography.Syntax.{Bindings, Designator}
 
 // The API read from compiled code: the compiler's own TASTy unpickler, through the inspector,
 // over the project's `.tasty` files and its dependencies' jars, against the classpath which
@@ -236,7 +237,8 @@ object Inspection:
       recover:
         case error: ReadError => error.cause
 
-      . protect:
+      // The type is said, since the block's own is an `Api`, which a failure's cause is not.
+      . protect[Api | Throwable]:
         reading:
           // A context of the session's with a cache of quotes, which rendering a type through
           // stenography's quoted patterns needs (a run of the compiler sets one up; a bare
@@ -342,8 +344,8 @@ object Inspection:
         val parent: Optional[Designator] = designator(symbol.owner)
         val term: Boolean = symbol.isPackageDef || symbol.flags.is(Flags.Module) || symbol.isTerm
 
-        parent.lay(Designator.Top(name)): (parent: Designator) =>
-          if term then Designator.Term(parent, name) else Designator.Type(parent, name)
+        parent.lay(Designator.top(name)): (parent: Designator) =>
+          if term then Designator.term(parent, name) else Designator.member(parent, name)
 
     // An entity collected, changed where it has been.
     private def amend(key: Text)(change: Api.Entity => Api.Entity): Unit =
@@ -1018,7 +1020,7 @@ object Inspection:
               record(parent, name, own, declaration, false, where)
 
     private def typeForm(parent: Optional[Designator], name: Text): Designator =
-      parent.lay(Designator.Top(name)): (parent: Designator) => Designator.Type(parent, name)
+      parent.lay(Designator.top(name)): (parent: Designator) => Designator.member(parent, name)
 
     private def overrides(symbol: Symbol): Boolean =
       safely(reading(!symbol.allOverriddenSymbols.isEmpty)).or(false)

@@ -35,6 +35,7 @@ package fuel
 import soundness.*
 
 import collations.codepointCollation
+import dysasymptotics.linearEdit
 import pyrocosm.{Block, Filing, ObjectStore}
 import soundness.collationComparable
 import sortingAlgorithms.timsort

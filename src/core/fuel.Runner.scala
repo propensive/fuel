@@ -104,11 +104,11 @@ object Runner:
 
   // The first `count` rows of a screen, each trimmed of the blank cells after its last and
   // ended by a newline, as runs of one style; the runs are left out when none styles anything.
-  private def read(screen: Screen[Style], count: Int): (Text, List[Block.Run]) =
-    val plain: Style = Style()
+  private def read(screen: Screen[Pty.Style], count: Int): (Text, List[Block.Run]) =
+    val plain: Pty.Style = Pty.Style()
 
     @scala.caps.unsafe.untrackedCaptures
-    var segments: List[(Style, Text)] = Nil
+    var segments: List[(Pty.Style, Text)] = Nil
 
     var y: Int = 0
 
@@ -122,7 +122,7 @@ object Runner:
 
       while x <= last do
         if !screen.isWideTrailing(x.z, y.z) then
-          val style: Style = screen.style(x.z, y.z)
+          val style: Pty.Style = screen.style(x.z, y.z)
           val grapheme: Text = screen.grapheme(x.z, y.z).text
 
           segments = segments match
@@ -137,13 +137,14 @@ object Runner:
 
       y += 1
 
-    val ordered: List[(Style, Text)] = segments.reverse
+    val ordered: List[(Pty.Style, Text)] = segments.reverse
     val text: Text = ordered.map(_(1)).join
-    val runs: List[Block.Run] = ordered.map: (pair: (Style, Text)) => run(pair(0), pair(1).length)
+    val runs: List[Block.Run] = ordered.map: (pair: (Pty.Style, Text)) =>
+      run(pair(0), pair(1).length)
     val styled: Boolean = runs.exists: (run: Block.Run) => run != Block.Run(run.length)
     (text, if styled then runs else Nil)
 
-  private def run(style: Style, length: Int): Block.Run =
+  private def run(style: Pty.Style, length: Int): Block.Run =
     def rgb(chroma: Chroma): Block.Rgb = Block.Rgb(chroma.red, chroma.green, chroma.blue)
 
     Block.Run

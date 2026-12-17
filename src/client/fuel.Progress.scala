@@ -48,7 +48,7 @@ import pyrocosm.{Block, Board, Boards}
 // so that it is seen at once either way; and every problem is kept, for the report once the
 // board has closed.
 object Progress:
-  enum Phase:
+  enum Phase derives Discernible:
     case Jars, Build, Inspect, Overlays, Pages, Documents, Links
     case Reading(tongue: Text)
 

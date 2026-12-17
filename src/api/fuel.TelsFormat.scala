@@ -32,10 +32,10 @@
                                                                                                   */
 package fuel
 
-import soundness.{Format as _, Language as _, Query as _, *}
+import soundness.{Language as _, Query as _, *}
 
 import codepages.utf8Codepage
-import dysasymptotics.linearSize
+import dysasymptotics.{linearEdit, linearSize}
 import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Language, Token}
 import stratiform.Tels

@@ -40,7 +40,7 @@ object Fragment:
   // The tactic the derived codec raises through: vouched pure, as a derived instance must be
   // under capture checking (Pyrocosm's `Channel.derivation.throwing` is the same).
   private given throwing: [error <: Hazard] => Tactic[error] =
-    scala.caps.unsafe.unsafeAssumePure[Tactic[error]](ThrowTactic[error]())
+    scala.caps.unsafe.unsafeAssumePure[Tactic[error]](Tactic.Throw[error]())
 
   import pyrocosm.given
 

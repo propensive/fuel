@@ -33,14 +33,15 @@
 package fuel
 
 // Excluded from the umbrella: `Compilation`, anthology's, which would outrank fuel's own.
-import soundness.{Compilation as _, Format as _, Language as _, Query as _, *}
+import soundness.{Compilation as _, Language as _, Query as _, *}
 
 import collations.codepointCollation
-import dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.{linearAccess, linearEdit, linearSize}
 import filesystemBackends.javaBaseFilesystem
 import pyrocosm.{Block, Filing, Inline, Language, Purview, Shares, TerminalRenderer, Token, Tone}
 import soundness.collationComparable
 import sortingAlgorithms.timsort
+import stenography.Syntax.Designator
 import systems.javaBaseSystem
 
 object Tests extends Suite(m"Fuel tests"):
@@ -2087,7 +2088,8 @@ object Util:
         case _        => Unset
 
       test(m"the sources compile, and their TASTy is saved"):
-        (notices.filter(_.importance == Importance.Error).size, Inspection.tastyIn(output).size > 0)
+        val errors: Int = notices.filter(_.importance == Compiler.Importance.Error).size
+        (errors, Inspection.tastyIn(output).size > 0)
 
       . assert(_ == (0, true))
 
@@ -2417,7 +2419,7 @@ object Util:
       . assert(_ == (true, true))
 
       test(m"a symbolic name is encoded in its path, and decoded from it"):
-        Api.unpath(Api.path(stenography.Designator(t"a.B"), t"+:")).name
+        Api.unpath(Api.path(stenography.Syntax.Designator(t"a.B"), t"+:")).name
 
       . assert(_ == t"+:")
 
@@ -2685,7 +2687,8 @@ class Counter extends caps.Mutable:
           Checking.session(classpath, Nil): (checker: Checker) =>
             checker.build(Map(t"Capturing.scala" -> capturing), output5)
 
-        val errors: List[Text] = notices.filter(_.importance == Importance.Error).map(_.toString.tt)
+        val errors: List[Text] =
+          notices.filter(_.importance == Compiler.Importance.Error).map(_.toString.tt)
 
         Inspection.walk(List(output5), Nil, entries) match
           case api: Api =>
@@ -2717,7 +2720,9 @@ class Counter extends caps.Mutable:
           Checking.session(classpath, Nil): (checker: Checker) =>
             checker.build(Map(t"Enums.scala" -> source), output7)
 
-        val errors: List[Text] = notices.filter(_.importance == Importance.Error).map(_.toString.tt)
+        val errors: List[Text] =
+          notices.filter(_.importance == Compiler.Importance.Error).map(_.toString.tt)
+
         Inspection.failures()
 
         Inspection.walk(List(output7), Nil, entries) match
@@ -2750,7 +2755,8 @@ class Counter extends caps.Mutable:
           Checking.session(classpath, Nil): (checker: Checker) =>
             checker.build(Map(t"Tracking.scala" -> source), output6)
 
-        val errors: List[Text] = notices.filter(_.importance == Importance.Error).map(_.toString.tt)
+        val errors: List[Text] =
+          notices.filter(_.importance == Compiler.Importance.Error).map(_.toString.tt)
 
         Inspection.walk(List(output6), Nil, entries) match
           case api: Api =>
@@ -3560,7 +3566,7 @@ class Counter extends caps.Mutable:
           def entity(name: Text, parent: Optional[Text]): Api.Entity =
             val shapes: List[Api.Shape] = parent.let(Api.Shape.Named(_)).let(List(_)).or(Nil)
             val template: Api.Declaration = Api.Declaration(Api.Kind.Class, parentShapes = shapes)
-            val top: stenography.Designator = stenography.Designator.Top(t"p")
+            val top: stenography.Syntax.Designator = stenography.Syntax.Designator.top(t"p")
             Api.Entity(top, name, true, template = template, bases = parent.let(List(_)).or(Nil))
 
           val children: List[Api.Entity] =
@@ -3683,7 +3689,7 @@ class Counter extends caps.Mutable:
         . assert(_ == (0, false))
 
       suite(m"Rendering"):
-        import stenography.{Designator, Syntax}
+        import stenography.Syntax
 
         def named(name: Text, tpe: Text, contextual: Boolean = false): Syntax =
           Syntax.Named(contextual, name, Syntax.Simple(Designator(tpe)))
@@ -3844,7 +3850,7 @@ class Counter extends caps.Mutable:
 
           val exported: Api.Entity =
             Api.Entity
-              ( Designator.Top(t"p"),
+              ( Designator.top(t"p"),
                 t"Text",
                 true,
                 definition = aliasTerm,
@@ -3854,7 +3860,7 @@ class Counter extends caps.Mutable:
 
           val paired: Api.Entity =
             Api.Entity
-              ( Designator.Top(t"p"),
+              ( Designator.top(t"p"),
                 t"Doc",
                 true,
                 definition = Api.Declaration(Api.Kind.Val),
@@ -3876,7 +3882,7 @@ class Counter extends caps.Mutable:
           val term: Api.Declaration = Api.Declaration(Api.Kind.Val)
 
           val entity: Api.Entity =
-            Api.Entity(Designator.Top(t"p"), t"Doc", true, term, template)
+            Api.Entity(Designator.top(t"p"), t"Doc", true, term, template)
 
           val api: Api = Api(Map(entity.key -> entity))
           val resolver: Resolver = Resolver(api, scope)
@@ -3893,7 +3899,7 @@ class Counter extends caps.Mutable:
           val term: Api.Declaration = Api.Declaration(Api.Kind.Object)
 
           val entity: Api.Entity =
-            Api.Entity(Designator.Top(t"p"), t"Doc", true, term, template)
+            Api.Entity(Designator.top(t"p"), t"Doc", true, term, template)
 
           val api: Api = Api(Map(entity.key -> entity))
           val resolver: Resolver = Resolver(api, scope)
@@ -4014,7 +4020,7 @@ class Counter extends caps.Mutable:
           val declaration: Api.Declaration = Api.Declaration(Api.Kind.CaseClass)
 
           val entity: Api.Entity =
-            Api.Entity(Designator.Top(t"p"), t"Doc", true, template = declaration)
+            Api.Entity(Designator.top(t"p"), t"Doc", true, template = declaration)
 
           val api: Api = Api(Map(entity.key -> entity))
           val resolver: Resolver = Resolver(api, scope)
@@ -4415,9 +4421,14 @@ class Counter extends caps.Mutable:
         . assert(_ == Nil)
 
         test(m"the page of a search says how many it found, and that it shows the first of them"):
-          val page: Text =
-            fuel.Dashboard.searchPage(t"def", Apis.of(full), Phrases.english, Glossary.none)
-            . toString.tt
+          // What the page's paragraphs say, as text: a list no longer writes its elements as
+          // a string, so the page is read and not printed.
+          val said: List[Inline] =
+            fuel.Dashboard.searchPage(t"def", Apis.of(full), Phrases.english, Glossary.none).bind:
+              case Block.Paragraph(content) => content
+              case _                        => Nil
+
+          val page: Text = Blocks.plain(said)
 
           val count: Int = full.search(query(t"def")).count
           (count > 100, page.contains(t"$count results for "), page.contains(t"the first 100 are"))
@@ -4825,7 +4836,7 @@ entry .Doc   a document
         val r: Resolver = resolver(Scope.document(Nil))
 
         val doc: stenography.Syntax =
-          stenography.Syntax.Simple(stenography.Designator(t"sample.Doc"))
+          stenography.Syntax.Simple(stenography.Syntax.Designator(t"sample.Doc"))
 
         (r.link(t"Doc", doc).present, r.link(t"x", doc).present)
 
@@ -4893,7 +4904,7 @@ entry .Doc   a document
           (token.text, path, token.chained)
 
       test(m"a qualified designator in a signature links each segment, chained to the one before"):
-        val designator = stenography.Designator(t"sample.Doc")
+        val designator = stenography.Syntax.Designator(t"sample.Doc")
         described(Signatures.designator(designator, Tests.this.api0, Scope.document(Nil)))
 
       . assert(_ == qualifiedSample)
@@ -5804,7 +5815,6 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
     // A format other than Scala's, as a tool's commands would be one: two kinds of its own,
     // signatures in words, and none of what a format need not say.
     suite(m"Formats"):
-      import stenography.Designator
 
       object Command extends Api.Kind:
         def keyword: Text = t"command"
@@ -5831,7 +5841,7 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
 
       val compile: Api.Entity =
         Api.Entity
-          ( Designator.Top(t"fuel"),
+          ( Designator.top(t"fuel"),
             t"compile",
             true,
             Api.Declaration(Command, signature = words),
@@ -5840,7 +5850,7 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
 
       val force: Api.Entity =
         Api.Entity
-          ( Designator.Term(Designator.Top(t"fuel"), t"compile"),
+          ( Designator.term(Designator.top(t"fuel"), t"compile"),
             t"force",
             true,
             Api.Declaration(Flag),
@@ -5854,7 +5864,7 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
       val pack: Api.Entity = Api.Entity(Unset, t"toy", true, Api.Declaration(Api.Kind.Package))
 
       val slash: Api.Entity =
-        Api.Entity(Designator.Top(t"toy"), t"/", true, Api.Declaration(Api.Kind.Def))
+        Api.Entity(Designator.top(t"toy"), t"/", true, Api.Declaration(Api.Kind.Def))
 
       val scala: Api = Api(Map(pack.key -> pack, slash.key -> slash)).relinked
       val apis: Apis = Apis(List(scala, commands))
@@ -6195,7 +6205,7 @@ entry .Channel
     suite(m"Help"):
       val documented: Api.Entity =
         Api.Entity
-          ( Designator.Top(t"sample"),
+          ( Designator.top(t"sample"),
             t"Doc",
             true,
             template = Api.Declaration(Api.Kind.Class),
@@ -6203,14 +6213,14 @@ entry .Channel
 
       val member: Api.Entity =
         Api.Entity
-          ( Designator.Type(Designator.Top(t"sample"), t"Doc"),
+          ( Designator.member(Designator.top(t"sample"), t"Doc"),
             t"title",
             true,
             definition = Api.Declaration(Api.Kind.Def),
             doc = Api.Entry(info = t"the first heading") )
 
       val silent: Api.Entity =
-        Api.Entity(Designator.Top(t"sample"), t"Quiet", true, Api.Declaration(Api.Kind.Object))
+        Api.Entity(Designator.top(t"sample"), t"Quiet", true, Api.Declaration(Api.Kind.Object))
 
       val api: Api =
         Api(Map(documented.key -> documented, member.key -> member, silent.key -> silent))
@@ -7080,7 +7090,8 @@ entry .Channel
         ApiPages.tree(api, current).roots
 
       test(m"the roots with the project's own entities beneath them are told from the others"):
-        (api0.ownRoots.map(_.key), api0.otherRoots.map(_.key), full.otherRoots.has(full.roots.head))
+        val other: Boolean = full.roots.head.lay(false)(full.otherRoots.has(_))
+        (api0.ownRoots.map(_.key), api0.otherRoots.map(_.key), other)
 
       . assert(_ == (List(t"sample"), Nil, false))
 
@@ -7179,7 +7190,7 @@ entry .Channel
         def kept(promise: Promise[Unit]): Boolean =
           safely(supervise(promise.await(10.0*Second))).present
 
-        VirtualSupervisor.fork(() => Unset):
+        Supervisor.Virtual.fork(() => Unset):
           Checking.exclusive:
             begun.offer(())
             released.offer(kept(release))
@@ -7204,17 +7215,18 @@ entry .Channel
         import threads.virtualThreads
         val deep: Text = t"val x = f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(1))))))))))))))))\n"
 
-        def highlit(): List[List[(Text, harlequin.Accent)]] =
+        def highlit(): List[List[(Text, harlequin.SourceCode.Accent)]] =
           val code: SourceCode = Checker.tokenized.check(deep, Preamble.Mode.Parse, Unset)
           code.lines.to[List].map(_.map { token => (token.text, token.accent) })
 
-        val expected: List[List[(Text, harlequin.Accent)]] = Checking.exclusive(highlit())
+        val expected: List[List[(Text, harlequin.SourceCode.Accent)]] =
+          Checking.exclusive(highlit())
 
         val (results, free) = holding:
           val promises: List[Promise[Boolean]] = List(1, 2, 3, 4, 5, 6, 7, 8).map: (_: Int) =>
             val promise: Promise[Boolean] = Promise()
 
-            VirtualSupervisor.fork(() => Unset):
+            Supervisor.Virtual.fork(() => Unset):
               promise.offer(List(1, 2, 3, 4, 5).all { (_: Int) => safely(highlit()) == expected })
 
             promise

@@ -36,7 +36,8 @@ import soundness.{Language as _, *}
 
 import dysasymptotics.linearSize
 import pyrocosm.{Block, Inline, Language, Token}
-import stenography.{Designator, Syntax}
+import stenography.Syntax
+import stenography.Syntax.Designator
 
 // A signature as the model's tokens, from stenography's syntax: each designator linked to its
 // page where one exists, and qualified only as far as the scope needs (a name whose parent is

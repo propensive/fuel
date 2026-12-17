@@ -34,6 +34,7 @@ package fuel
 
 import soundness.*
 
+import dysasymptotics.linearEdit
 import filesystemBackends.javaBaseFilesystem
 import filesystemOptions.dereferenceSymlinks
 import instantiables.epochMillisecondsInstantiable
@@ -161,7 +162,7 @@ object Server:
     // asks them all. A reader who asks for one meanwhile waits for it here.
     val read: List[Apis] = readings.values.to[List].map(_.apis)
 
-    VirtualSupervisor.fork(() => Unset):
+    Supervisor.Virtual.fork(() => Unset):
       val all: List[Api] = (api :: formats) + read.bind(_.all)
       all.each(_.navigation)
       api.search
@@ -285,7 +286,7 @@ object Server:
 // keeps nothing, so the next to ask computes it afresh. Each key's cell is a lazy value, which
 // gives exactly this, installed in the table by a compare-and-set; once it has its value, it
 // lets go of its computation, and of everything that holds.
-final class Memo[key, value]():
+final class Memo[key: Discernible, value]():
   private final class Cell(compute: () -> value):
     @scala.caps.unsafe.untrackedCaptures
     private var work: () -> value = compute

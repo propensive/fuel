@@ -35,7 +35,7 @@ package fuel
 import scala.caps
 
 // Excluded from the umbrella: `Compilation`, anthology's, which would outrank fuel's own.
-import soundness.{Format as _, Compilation as _, Query as _, *}
+import soundness.{Compilation as _, Query as _, *}
 
 import dysasymptotics.{linearAccess, linearSize}
 import interpreters.posixInterpreter
@@ -1285,7 +1285,7 @@ private def model(config: Workspace.Config, checker: Checker, progress: Progress
 
       Notices.diagnostics(notices, source(_), config.root).each(report(_))
 
-      val errors: Int = notices.filter(_.importance == Importance.Error).size
+      val errors: Int = notices.filter(_.importance == Compiler.Importance.Error).size
       Out.println(t"fuel: compiled ${sources.size.show} sources (${errors.show} errors)")
       progress.finish(Phase.Build)
       errors == 0
@@ -1481,8 +1481,10 @@ private def rendered
 
   val pages: List[(Text, List[Block])] = own.map: (entity: Api.Entity) =>
     val (blocks, raised) = store.lay(render(entity)): (store: Store) =>
-      val members: Text = apis.of(entity).children(entity).map(_.toString.tt).join(t"\n")
-      val key: Text = Digests.of(environment, t"page", entity.toString.tt, members)
+      // The entity and its members as they are written out in full, which `toString` no longer
+      // is: a list writes itself as its hash, and a page would be kept by less than it says.
+      val members: Text = apis.of(entity).children(entity).map(_.inspect).join(t"\n")
+      val key: Text = Digests.of(environment, t"page", entity.inspect, members)
       val path: Text = t"${Api.prefix(entity.format)}${entity.path}"
       val page: Output.Page = store.page(key, entity.address, path)(render(entity))
       (page.blocks, page.problems)

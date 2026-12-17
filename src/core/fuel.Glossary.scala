@@ -35,7 +35,7 @@ package fuel
 import soundness.*
 
 import codepages.utf8Codepage
-import dysasymptotics.linearSize
+import dysasymptotics.{linearEdit, linearSize}
 import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Tone}
 import soundness.collationComparable
@@ -69,7 +69,8 @@ object Glossary:
       keywords:   List[Text]     = Nil,
       origin:     Optional[Text] = Unset,
       synonyms:   List[Text]     = Nil,
-      unlisted:   Boolean        = false ):
+      unlisted:   Boolean        = false )
+  derives Discernible:
 
     // The names `[name]` in prose means the term by: its own and its synonyms.
     def names: List[Text] = name :: synonyms

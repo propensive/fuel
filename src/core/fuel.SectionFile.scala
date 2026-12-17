@@ -35,7 +35,7 @@ package fuel
 import soundness.*
 
 import codepages.utf8Codepage
-import dysasymptotics.linearSize
+import dysasymptotics.{linearEdit, linearSize}
 import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Tone}
 

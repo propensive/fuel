@@ -32,7 +32,7 @@
                                                                                                   */
 package fuel
 
-import soundness.{Format as _, Language as _, *}
+import soundness.{Language as _, *}
 
 import dysasymptotics.linearSize
 import pyrocosm.{Block, Inline, Language, Token, Tone}
@@ -192,7 +192,7 @@ object ApiPages:
     // An export's signature is what it exports, linked; any other's its clauses and result.
     val signature: List[Inline] =
       member.alias.lay(List(api.format.cell(d, api, scope))):
-        (target: stenography.Designator) =>
+        (target: stenography.Syntax.Designator) =>
           List(code(api, Signatures.designator(target, api, scope)))
 
     val info: List[Inline] = member.doc.let(_.info).let(Blocks.inline(_, resolver)).or(Nil)

@@ -298,9 +298,11 @@ object Checking:
       // before bytecode generation, which is where capture checking reports — from the
       // frontend the session gives of itself, as harlequin's own session highlighting is
       // built, in a context which has the unit's language features turned on.
-      def highlighting(depth0: harlequin.Depth, context0: Contexts.Context): harlequin.Highlight =
+      def highlighting(depth0: harlequin.Highlight.Depth, context0: Contexts.Context)
+      :   harlequin.Highlight =
+
         new harlequin.Highlight:
-          def depth: harlequin.Depth = depth0
+          def depth: harlequin.Highlight.Depth = depth0
 
           val compilation: Optional[harlequin.Highlight.Compilation] =
             new harlequin.Highlight.Compilation:
@@ -329,10 +331,10 @@ object Checking:
             // A unit under any language feature is taken only as far as the typer here: the
             // checker compiles it as a source of its own for what the later phases say, which
             // the compiler does not say of such a unit when harlequin highlights it.
-            val depth: harlequin.Depth =
+            val depth: harlequin.Highlight.Depth =
               if mode == Preamble.Mode.Compile && !deferred(code, mode, context)
-              then harlequin.Depth.Compiled
-              else harlequin.Depth.Typechecked
+              then harlequin.Highlight.Depth.Compiled
+              else harlequin.Highlight.Depth.Typechecked
 
             mode match
               case Preamble.Mode.Parse =>
@@ -512,7 +514,7 @@ object Checking:
                 val error: harlequin.Diagnostic.Importance = harlequin.Diagnostic.Importance.Error
 
                 val found: List[harlequin.Diagnostic] = notices.bind: (notice: Compiler.Notice) =>
-                  if notice.importance != anthology.Importance.Error then Nil else
+                  if notice.importance != anthology.Compiler.Importance.Error then Nil else
                     val span: Span = notice.span.let(placed(code, _)).or(Span.offset(0.z, 0))
                     List(harlequin.Diagnostic(span, notice.message, error))
 

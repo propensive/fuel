@@ -51,7 +51,7 @@ final class Latest[request](work: request -> Unit):
 
   // The worker belongs to no invocation, so it is forked unsupervised, as a virtual thread.
   private def start(): Unit =
-    VirtualSupervisor.fork(() => Unset)(drain())
+    Supervisor.Virtual.fork(() => Unset)(drain())
     ()
 
   // A failure of one request is the work's to report; it does not stop the next.

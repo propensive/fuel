@@ -32,13 +32,15 @@
                                                                                                   */
 package fuel
 
-import soundness.{Format as _, *}
+import soundness.*
 
+import dysasymptotics.linearEdit
 import soundness.collationComparable
 import soundness.collations.codepointCollation
 import soundness.sortingAlgorithms.timsort
 
-import stenography.{Designator, Syntax}
+import stenography.Syntax
+import stenography.Syntax.Designator
 
 // The API of a project and its dependencies, as read from compiled code: every package, type
 // and term, by its fully-qualified name, with the signatures of its declarations and, once an
@@ -58,6 +60,11 @@ object Api:
     def isParameter: Boolean = false
 
   object Kind:
+    // A kind is one object, whichever format's it is, so two are the same when they are the
+    // same object, which is what the equality of every such object is.
+    given discernible: [kind <: Kind] => (kind is Discernible) =
+      scala.Universal.cast[kind is Discernible](Equatable.Universal)
+
     sealed abstract class Scala(val keyword: Text, val isType: Boolean = false) extends Kind:
       override def isParameter: Boolean = this == Param || this == TypeParam
 
@@ -82,7 +89,7 @@ object Api:
   // shown: a named type, by the key of its entity (an alias seen through, an opaque type not),
   // with its arguments; a type parameter, with its upper bound where it has one; or anything
   // else, which matches nothing in particular.
-  enum Shape:
+  enum Shape derives Discernible:
     case Named(key: Text, args: List[Shape] = Nil)
     case Param(name: Text, upper: Optional[Shape] = Unset)
     case Other
@@ -132,7 +139,8 @@ object Api:
       // The kind of the type it declares, as gigantism writes one: `*` for a type which has
       // values, `[+A] =>> *` for one which takes arguments first, each parameter with its
       // variance and its bounds. Not its `kind`, which is the keyword it is declared with.
-      typeKind:    Optional[Syntax] = Unset ):
+      typeKind:    Optional[Syntax] = Unset )
+  derives Discernible:
 
     // What is said of it but not written: what compiled it, an annotation, and that a member
     // without a body is abstract, as a class is written to be.
@@ -146,14 +154,16 @@ object Api:
   // the same API, which it names, where it names one.
   case class Phrase
     ( text: Text, role: Phrase.Role = Phrase.Role.Plain, target: Optional[Text] = Unset )
+  derives Discernible
 
   object Phrase:
-    enum Role:
+    enum Role derives Discernible:
       case Keyword, Modifier, Type, Term, Literal, Symbol, Plain
 
   // A declaration's signature as words: the `tail` which follows its keyword and its name on
   // their line (`String optional`, after `field title`), and the lines of its `body` beneath.
   case class Signature(tail: List[Phrase] = Nil, body: List[List[Phrase]] = Nil)
+  derives Discernible
 
   // An extension method applicable to an entity, as `Applicables` finds it: the `key` of the
   // extension and the `index` of the declaration among the entity's (an overloaded name's
@@ -170,10 +180,11 @@ object Api:
       reach:      Int,
       via:        Optional[Text] = Unset,
       importFrom: Optional[Text] = Unset )
+  derives Discernible
 
   // Where a declaration was written: its source file and line (from one), for the project's own
   // code, whose source the inspection has.
-  case class Location(path: Text, line: Int)
+  case class Location(path: Text, line: Int) derives Discernible
 
   // What an overlay says of an entity: its one-line `info` and its Markdown `detail`, whether it
   // is `hidden`, the version it was removed `until` and what replaces it, the entities it
@@ -188,8 +199,9 @@ object Api:
       file:    Optional[Text]   = Unset,
       line:    Optional[Int]    = Unset,
       keywords: List[Text]      = Nil )
+  derives Discernible
 
-  case class Until(version: Text, replacement: Optional[Text] = Unset)
+  case class Until(version: Text, replacement: Optional[Text] = Unset) derives Discernible
 
   // A type and its companion, or a term, or a package: one page. `definition` is the term's
   // declaration and `template` the type's; `overloads` are the further term declarations of the
@@ -214,7 +226,8 @@ object Api:
       extensions: List[Applicable]      = Nil,
       givens:     List[Text]            = Nil,
       // The `id` of the format it is declared in.
-      format:     Text                  = t"scala" ):
+      format:     Text                  = t"scala" )
+  derives Discernible:
 
     def key: Text = Api.key(parent, name)
     def path: Text = Api.path(parent, name)

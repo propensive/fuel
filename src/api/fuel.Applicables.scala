@@ -38,8 +38,8 @@ import soundness.collationComparable
 import soundness.collations.codepointCollation
 import soundness.sortingAlgorithms.timsort
 
-import dysasymptotics.linearSize
-import stenography.Designator
+import dysasymptotics.{linearEdit, linearSize}
+import stenography.Syntax.Designator
 
 // What applies to a type beyond its own members, found in one pass over the whole model once
 // the project and its dependencies are merged (an extension in one jar extends a type in
@@ -82,7 +82,8 @@ object Applicables:
   private type Binding = Map[Text, Text]
 
   // A given: its entity and the declaration which provides.
-  private case class Provider(entity: Api.Entity, declaration: Api.Declaration):
+  private case class Provider(entity: Api.Entity, declaration: Api.Declaration)
+  derives Discernible:
     def key: Text = entity.key
     def provides: Shape = declaration.provides.or(Shape.Other)
 
@@ -401,7 +402,7 @@ object Applicables:
           if api(scalaKey).present then api.entities else api.entities.define(scalaKey, pkg)
 
         val anyClass: Api.Declaration = Api.Declaration(Api.Kind.Class, List(t"abstract"))
-        base.define(any, Api.Entity(Designator.Top(scalaKey), t"Any", false, Unset, anyClass))
+        base.define(any, Api.Entity(Designator.top(scalaKey), t"Any", false, Unset, anyClass))
 
     // Each entity is replaced where it is, so the map keeps its order.
     val decorated: Map[Text, Api.Entity] =
