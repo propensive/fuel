@@ -36,7 +36,8 @@ import soundness.*
 
 import dysasymptotics.linearSize
 import pyrocosm.{Inline, Purview, Token}
-import stenography.{Designator, Syntax}
+import stenography.Syntax
+import stenography.Syntax.Designator
 
 // The scope a page's references resolve in: the entity it is about and those enclosing it (so
 // that a member may be named by its leaf), the names imported one by one (`named`: each as it

@@ -59,7 +59,7 @@ object Linker:
 
   // A reference which named several entities, as it was written, with the keys of those it
   // named, where they are entities of one API.
-  case class Ambiguity(reference: Text, candidates: List[Text] = Nil)
+  case class Ambiguity(reference: Text, candidates: List[Text] = Nil) derives Discernible
 
   // A linker which keeps the ambiguous references among those it is asked for, which is how
   // what converts one part of a document — a table — knows which are its own.

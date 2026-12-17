@@ -34,7 +34,7 @@ package fuel
 
 import soundness.*
 
-import dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.linearSize
 import pyrocosm.{Block, Inline, Markdowns}
 
 // A presentation's transcript: what is said while it is shown, a Markdown document of its own,

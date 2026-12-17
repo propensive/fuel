@@ -38,8 +38,8 @@ import soundness.collationComparable
 import soundness.collations.codepointCollation
 import soundness.sortingAlgorithms.timsort
 
-import dysasymptotics.linearSize
-import stenography.Designator
+import dysasymptotics.{linearEdit, linearSize}
+import stenography.Syntax.Designator
 
 // What applies to a type beyond its own members, found in one pass over the whole model once
 // the project and its dependencies are merged (an extension in one jar extends a type in
@@ -82,7 +82,8 @@ object Applicables:
   private type Binding = Map[Text, Text]
 
   // A given: its entity and the declaration which provides.
-  private case class Provider(entity: Api.Entity, declaration: Api.Declaration):
+  private case class Provider(entity: Api.Entity, declaration: Api.Declaration)
+  derives Discernible:
     def key: Text = entity.key
     def provides: Shape = declaration.provides.or(Shape.Other)
 
@@ -401,12 +402,12 @@ object Applicables:
           if api(scalaKey).present then api.entities else api.entities.define(scalaKey, pkg)
 
         val anyClass: Api.Declaration = Api.Declaration(Api.Kind.Class, List(t"abstract"))
-        base.define(any, Api.Entity(Designator.Top(scalaKey), t"Any", false, Unset, anyClass))
+        base.define(any, Api.Entity(Designator.top(scalaKey), t"Any", false, Unset, anyClass))
 
-    // Each entity is replaced where it is, so the map keeps its order.
-    val decorated: Map[Text, Api.Entity] =
-      withAny.keys.to[List].fold(withAny): (acc: Map[Text, Api.Entity], key: Text) =>
-        acc.at(key).lay(acc): (entity: Api.Entity) =>
+    // Built in one pass, as `Api.merge` builds its map.
+    val decorated: Map[Text, Api.Entity] = Map.build[Text, Api.Entity]: registry =>
+      withAny.keys.to[List].each: (key: Text) =>
+        withAny.at(key).let: (entity: Api.Entity) =>
           // One satisfied by several givens is listed once, by the nearest.
           val extensions: List[Api.Applicable] =
             found.at(key).or(Nil).map(_(1))
@@ -421,6 +422,6 @@ object Applicables:
             . order { (p: Provider) => (reach(keyOf(p.entity.parent), entity), p.key) }
             . map(_.key)
 
-          acc.define(key, entity.copy(extensions = extensions, givens = known))
+          registry(key) = entity.copy(extensions = extensions, givens = known)
 
     api.copy(entities = decorated).relinked

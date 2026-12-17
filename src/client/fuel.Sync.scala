@@ -50,7 +50,7 @@ import sortingAlgorithms.timsort
 // kept in the project's cache, so that a daemon started afresh shows the issues at once and
 // asks the tracker only for what is new.
 object Sync:
-  enum Target:
+  enum Target derives Discernible:
     case Github(owner: Text, repository: Text)
 
     // As the configuration and the command write it.

@@ -1206,3 +1206,12 @@ object Notes:
 // reported rather than ending the document, so this is the one place it is caught.
 private[fuel] def caught[result](block: => result): result | Throwable =
   try block catch case error: Throwable => error
+
+// Pyrocosm gives a `Block` and an `Inline` no `Discernible`, and Soundness no longer finds one
+// for every type: here, as before, two are the same when they are equal as case classes, which
+// is how a problem is known to be one already reported, and how a suite says what was made.
+private[fuel] given blockDiscernible: Block is Discernible =
+  scala.Universal.cast[Block is Discernible](Equatable.Universal)
+
+private[fuel] given inlineDiscernible: Inline is Discernible =
+  scala.Universal.cast[Inline is Discernible](Equatable.Universal)

@@ -34,7 +34,7 @@ package fuel
 
 import soundness.*
 
-import stenography.Designator
+import stenography.Syntax.Designator
 
 // Where an entity is in an API of any format: its name, beneath its parent's, in one of the two
 // forms a name may have — as a term or as a type — which is what a member written after it
@@ -64,7 +64,8 @@ object Locator:
 
   given fromDesignator: Conversion[Designator, Locator] = of(_)
 
-case class Locator(parent: Optional[Locator], name: Text, isType: Boolean = false):
+case class Locator(parent: Optional[Locator], name: Text, isType: Boolean = false)
+derives Discernible:
   def child(name: Text, isType: Boolean = false): Locator = Locator(this, name, isType)
   def term: Locator = if isType then copy(isType = false) else this
   def tpe: Locator = if isType then this else copy(isType = true)
@@ -84,8 +85,8 @@ case class Locator(parent: Optional[Locator], name: Text, isType: Boolean = fals
   // As Scala's designator, which a top-level name is of in one form.
   def designator: Designator = parent match
     case parent: Locator =>
-      if isType then Designator.Type(parent.designator, name)
-      else Designator.Term(parent.designator, name)
+      if isType then Designator.member(parent.designator, name)
+      else Designator.term(parent.designator, name)
 
     case _ =>
-      Designator.Top(name)
+      Designator.top(name)

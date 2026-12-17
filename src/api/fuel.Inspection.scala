@@ -37,8 +37,9 @@ import scala.tasty.inspector as sti
 
 import soundness.*
 
-import dysasymptotics.{linearAccess, linearSize}
-import stenography.{Bindings, Designator, Syntax}
+import dysasymptotics.{linearAccess, linearEdit, linearSize}
+import stenography.Syntax
+import stenography.Syntax.{Bindings, Designator}
 
 // The API read from compiled code: the compiler's own TASTy unpickler, through the inspector,
 // over the project's `.tasty` files and its dependencies' jars, against the classpath which
@@ -91,10 +92,13 @@ object Inspection:
 
   def clashes(): List[(Text, Api.Kind, Api.Kind)] = clashes0.swap(Nil).reverse
 
-  // The entities a walk has collected, by key.
-  private type Entities = Atomic.Ref[Map[Text, Api.Entity]]
+  // The entities a walk has collected, by key. A walk adds thousands, one at a time, and a
+  // `Map` is copied whole by each addition; so they are collected in a mutable map, and made a
+  // `Map` once, at the end. A walk is one thread's.
+  private type Entities = scala.collection.mutable.HashMap[Text, Api.Entity]
 
-  private def model(entities: Entities): Api = Api(entities()).relinked
+  private def Entities(): Entities = scala.collection.mutable.HashMap[Text, Api.Entity]()
+  private def model(entities: Entities): Api = Api(Map.from(entities)).relinked
 
   // The entities of every `.tasty` beneath the `directories` (the project's own, marked so)
   // and of every `jars` entry.
@@ -102,7 +106,7 @@ object Inspection:
     val tastyFiles: List[Text] = directories.bind(tastyIn)
 
     Checking.exclusive:
-      val entities: Entities = Atomic(Map[Text, Api.Entity]())
+      val entities: Entities = Entities()
       val failure: Atomic.Ref[Optional[Throwable]] = Atomic.Ref.vacant[Throwable]
 
       object inspector extends sti.Inspector:
@@ -236,7 +240,8 @@ object Inspection:
       recover:
         case error: ReadError => error.cause
 
-      . protect:
+      // The type is said, since the block's own is an `Api`, which a failure's cause is not.
+      . protect[Api | Throwable]:
         reading:
           // A context of the session's with a cache of quotes, which rendering a type through
           // stenography's quoted patterns needs (a run of the compiler sets one up; a bare
@@ -247,7 +252,7 @@ object Inspection:
           context.base.initialize()
 
           val quotes: Quotes = scala.quoted.runtime.impl.QuotesImpl()
-          val entities: Entities = Atomic(Map[Text, Api.Entity]())
+          val entities: Entities = Entities()
           walk(Walker(entities)(using quotes))
           model(entities)
 
@@ -342,12 +347,12 @@ object Inspection:
         val parent: Optional[Designator] = designator(symbol.owner)
         val term: Boolean = symbol.isPackageDef || symbol.flags.is(Flags.Module) || symbol.isTerm
 
-        parent.lay(Designator.Top(name)): (parent: Designator) =>
-          if term then Designator.Term(parent, name) else Designator.Type(parent, name)
+        parent.lay(Designator.top(name)): (parent: Designator) =>
+          if term then Designator.term(parent, name) else Designator.member(parent, name)
 
     // An entity collected, changed where it has been.
     private def amend(key: Text)(change: Api.Entity => Api.Entity): Unit =
-      entities().at(key).let { entity => entities() = entities().define(key, change(entity)) }
+      entities.get(key).foreach { entity => entities(key) = change(entity) }
 
     // What an export forwarder forwards to: the member its right-hand side selects, beneath the
     // arguments it passes on; nothing where the tree cannot be read.
@@ -934,7 +939,7 @@ object Inspection:
 
       val key: Text = Api.key(parent.let(Locator.of), name)
 
-      val recorded: Api.Entity = entities().at(key) match
+      val recorded: Api.Entity = entities.getOrElse(key, Unset) match
         case entity: Api.Entity =>
           declaration.lay(entity): (declaration: Api.Declaration) =>
             val slot: Optional[Api.Declaration] =
@@ -987,7 +992,7 @@ object Inspection:
           then Api.Entity(locator, name, own, Unset, declaration, location = where, bases = bases)
           else Api.Entity(locator, name, own, declaration, Unset, location = where)
 
-      entities() = entities().define(key, recorded)
+      entities(key) = recorded
 
     // The parameters of a method, a constructor or a type alias, each a member of the type form
     // of what it parameterises (`parent`), from every clause: type parameters with their bounds,
@@ -1018,7 +1023,7 @@ object Inspection:
               record(parent, name, own, declaration, false, where)
 
     private def typeForm(parent: Optional[Designator], name: Text): Designator =
-      parent.lay(Designator.Top(name)): (parent: Designator) => Designator.Type(parent, name)
+      parent.lay(Designator.top(name)): (parent: Designator) => Designator.member(parent, name)
 
     private def overrides(symbol: Symbol): Boolean =
       safely(reading(!symbol.allOverriddenSymbols.isEmpty)).or(false)

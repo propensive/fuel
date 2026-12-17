@@ -32,7 +32,7 @@
                                                                                                   */
 package fuel
 
-import soundness.{Format as _, Language as _, *}
+import soundness.{Language as _, *}
 
 import dysasymptotics.linearSize
 import pyrocosm.{Block, Figure, Inline, Language, Token}
