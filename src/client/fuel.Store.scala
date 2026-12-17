@@ -35,7 +35,6 @@ package fuel
 import soundness.*
 
 import collations.codepointCollation
-import dysasymptotics.linearEdit
 import pyrocosm.{Block, Filing, ObjectStore}
 import soundness.collationComparable
 import sortingAlgorithms.timsort
@@ -64,14 +63,14 @@ class Store(output: Text, fresh: Boolean) extends Cache:
       (entries + pages).to[Map]
 
   // What this compile used, by its key, and the documents and pages it recorded, latest first:
-  // each is added to from many threads at once.
-  private val used: Atomic.Ref[Map[Text, Text]] = Atomic.Ref(Map())
+  // each is added to from many threads at once. What it used is a table written in place, under
+  // a lock: a `Map` would be copied whole for each of the thousands of keys.
+  private val used: Registry.Shared[Text, Text] = Registry.Shared()
   private val documents: Atomic.Ref[List[Output.Manifest.Document]] = Atomic.Ref(Nil)
   private val pages: Atomic.Ref[List[Output.Manifest.Page]] = Atomic.Ref(Nil)
 
   private def use(key: Text, hash: Text): Unit =
-    used.since(_.define(key, hash))
-    ()
+    used(_(key) = hash)
 
   val hits: Atomic[Int] = Atomic(0)
   val misses: Atomic[Int] = Atomic(0)
@@ -107,7 +106,7 @@ class Store(output: Text, fresh: Boolean) extends Cache:
       keep(key, Output.Page.encode(page))
       page
 
-    val hash: Text = used().at(key).or(t"")
+    val hash: Text = used(_.fetch(key, t""))
     val record: Output.Manifest.Page = Output.Manifest.Page(entity, path, key, hash)
     pages.since(record :: _)
     page
@@ -125,7 +124,7 @@ class Store(output: Text, fresh: Boolean) extends Cache:
     val pageKeys: Set[Text] = recorded.map(_.key).to[Set]
 
     val entries: List[(Text, Text)] =
-      used().to[List].filter { (key, _) => !pageKeys.has(key) }
+      used(_.snapshot()).to[List].filter { (key, _) => !pageKeys.has(key) }
 
     val cache: List[Output.Manifest.Entry] =
       entries.order(_(0)).map(Output.Manifest.Entry(_, _))

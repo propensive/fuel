@@ -34,7 +34,6 @@ package fuel
 
 import soundness.*
 
-import dysasymptotics.linearEdit
 import filesystemBackends.javaBaseFilesystem
 import filesystemOptions.dereferenceSymlinks
 import instantiables.epochMillisecondsInstantiable
@@ -284,8 +283,9 @@ object Server:
 // value, while any other asking for it meanwhile waits for that one value rather than computing
 // another, and values of different keys are computed independently. A computation which fails
 // keeps nothing, so the next to ask computes it afresh. Each key's cell is a lazy value, which
-// gives exactly this, installed in the table by a compare-and-set; once it has its value, it
-// lets go of its computation, and of everything that holds.
+// gives exactly this, installed in the table under its lock, which is let go before the value is
+// computed; once it has its value, it lets go of its computation, and of everything that holds.
+// The table is written in place: a `Map` would be copied whole for each new key.
 final class Memo[key: Discernible, value]():
   private final class Cell(compute: () -> value):
     @scala.caps.unsafe.untrackedCaptures
@@ -296,26 +296,21 @@ final class Memo[key: Discernible, value]():
       work = () => result
       result
 
-  private val cells: Atomic.Ref[Map[key, Cell]] = Atomic.Ref(Map())
+  private val cells: Registry.Shared[key, Cell] = Registry.Shared()
 
   def apply(key: key)(compute: => value): value =
     // Vouched pure: the computation is run at most once, by this call or one concurrent with it,
     // before either returns, and the cell lets go of it then.
     val fresh: Cell = new Cell(scala.caps.unsafe.unsafeAssumePure(() => compute))
 
-    val table: Map[key, Cell] =
-      cells.since: (table: Map[key, Cell]) =>
-        if table.at(key).present then table else table.define(key, fresh)
-
-    table.at(key).or(fresh).value
+    val cell: Cell = cells(_.establish(key)(fresh))
+    cell.value
 
   // Lets go of the value of every key `stale` says, so that nothing here keeps it from being
   // collected; a key asked for again is computed again.
   def forget(stale: key -> Boolean): Unit =
-    cells.since: (table: Map[key, Cell]) =>
-      table.to[List].filter { (key: key, cell: Cell) => !stale(key) }.to[Map]
-
-    ()
+    cells: registry =>
+      registry.keys.to[List].filter(stale(_)).each(registry.remove(_))
 
   // How many keys have a value, or are having one computed.
-  def size: Int = cells().size
+  def size: Int = cells(_.size)

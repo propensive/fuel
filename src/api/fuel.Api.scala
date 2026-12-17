@@ -34,7 +34,6 @@ package fuel
 
 import soundness.*
 
-import dysasymptotics.linearEdit
 import soundness.collationComparable
 import soundness.collations.codepointCollation
 import soundness.sortingAlgorithms.timsort
@@ -456,8 +455,6 @@ case class Api(entities: Map[Text, Api.Entity], format: Format = ScalaFormat):
   lazy val lattice: Lattice = Lattice.build(this)
   lazy val search: Search = Search.build(this)
 
-  def add(entity: Api.Entity): Api = copy(entities = entities.define(entity.key, entity))
-
   // Two models as one: an entity in both keeps the project's own declaration, and its members
   // are those of either; the members are relinked afterwards.
   def merge(other: Api): Api =
@@ -497,6 +494,3 @@ case class Api(entities: Map[Text, Api.Entity], format: Format = ScalaFormat):
           registry(key) = entity.copy(members = known.order(_.name).map(_.key))
 
     copy(entities = linked)
-
-  def update(key: Text)(change: Api.Entity => Api.Entity): Api =
-    apply(key).lay(this): (entity: Api.Entity) => add(change(entity))

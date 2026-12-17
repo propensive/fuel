@@ -35,7 +35,7 @@ package fuel
 import soundness.*
 
 import codepages.utf8Codepage
-import dysasymptotics.{linearAccess, linearEdit, linearSize}
+import dysasymptotics.{linearAccess, linearSize}
 import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Tone}
 
@@ -139,10 +139,12 @@ object Presentation:
 
   // The faults the schema finds, as they are accrued: each TEL error, with the path of what it
   // concerns and where that is.
-  private case class Faults(items: List[(Tel.Error, Text, Span)] = Nil)
-  extends Error(m"the presentation has ${items.size} faults"):
+  private case class Faults(latest: List[(Tel.Error, Text, Span)] = Nil)
+  extends Error(m"the presentation has ${latest.size} faults"):
+    // Kept latest first, as each is added to the front; `items` has them as they were found.
+    def items: List[(Tel.Error, Text, Span)] = latest.reverse
     def +(error: Tel.Error, pointer: Text, span: Span): Faults =
-      Faults(items :+ (error, pointer, span))
+      Faults((error, pointer, span) :: latest)
 
   // A path's keywords, without the indices of repeated fields.
   private def keywords(pointer: Text): List[Text] =

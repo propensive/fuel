@@ -37,7 +37,7 @@ import scala.tasty.inspector as sti
 
 import soundness.*
 
-import dysasymptotics.{linearAccess, linearEdit, linearSize}
+import dysasymptotics.{linearAccess, linearSize}
 import stenography.Syntax
 import stenography.Syntax.{Bindings, Designator}
 

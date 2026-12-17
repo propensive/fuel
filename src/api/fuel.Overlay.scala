@@ -293,8 +293,19 @@ object Overlay:
 
   // Every overlay merged onto the model, with the diagnostics the merging raises.
   def merge(api: Api, overlays: List[Overlay]): (Api, List[Block]) =
+    // The entities as they are merged. A map is copied whole by each `define`, which over every
+    // entry of every overlay is quadratic; so each is written to a registry holding the model's
+    // entities, which is made the model's map once every overlay has been placed.
+    val entities: Registry[Text, Api.Entity]^ = Map.thaw(api.entities)
+
     @scala.caps.unsafe.untrackedCaptures
-    var current: Api = api
+    var changed: Boolean = false
+
+    def current(key: Text): Optional[Api.Entity] = entities.probe(key, Unset)
+
+    def add(entity: Api.Entity): Unit =
+      entities(entity.key) = entity
+      changed = true
 
     @scala.caps.unsafe.untrackedCaptures
     var problems: List[Block] = Nil
@@ -311,7 +322,7 @@ object Overlay:
         said.copy(info = said.info.or(own.info), detail = said.detail.or(own.detail))
 
     def place(overlay: Overlay, parent: Api.Entity, entry: Entry): Unit =
-      val designator: Locator = current.normal(if entry.isType then parent.tpe else parent.term)
+      val designator: Locator = api.normal(if entry.isType then parent.tpe else parent.term)
       val key: Text = Api.key(designator, entry.name)
       val written: Text = t"${if entry.isType then t"#" else t"."}${entry.name}"
 
@@ -324,7 +335,7 @@ object Overlay:
             report(Tone.Warning, overlay.file, entry.line, message, 10)
 
           val doc: Api.Entry = over(entry.doc.copy(file = overlay.file), existing.doc)
-          current = current.add(existing.copy(doc = doc))
+          add(existing.copy(doc = doc))
           entry.entries.each: (child: Entry) => place(overlay, existing.copy(doc = doc), child)
 
         case _ =>
@@ -335,10 +346,10 @@ object Overlay:
               val removed: Api.Entity =
                 Api.Entity(designator, entry.name, own = true, doc = doc, removed = true)
 
-              current = current.add(removed)
+              add(removed)
 
-              current = current.update(parent.key): (p: Api.Entity) =>
-                p.copy(members = (p.members + List(key)).distinct)
+              current(parent.key).let: (p: Api.Entity) =>
+                add(p.copy(members = (p.members + List(key)).distinct))
 
               entry.entries.each: (child: Entry) => place(overlay, removed, child)
 
@@ -350,22 +361,25 @@ object Overlay:
 
     overlays.each: (overlay: Overlay) =>
       overlay.problems.each: (problem: Block) => problems = problem :: problems
-      val base: Locator = current.normal(Locator(overlay.base))
+      val base: Locator = api.normal(Locator(overlay.base))
 
       current(Api.key(base)) match
         case entity: Api.Entity =>
           val documented: Api.Entity =
             entity.copy(doc = over(overlay.doc.copy(file = overlay.file), entity.doc))
-          current = current.add(documented)
+          add(documented)
           overlay.entries.each: (entry: Entry) => place(overlay, documented, entry)
 
         case _ =>
-          val noun: Text = current.format.noun
+          val noun: Text = api.format.noun
 
           val message: Text =
             t"The $noun `${overlay.base}` this overlay documents is not declared by the sources."
 
           report(Tone.Failure, overlay.file, 1, message, 12)
+
+    // The model as merged, which is the model itself where no overlay changed it.
+    val merged: Api = if changed then api.copy(entities = Map.freeze(entities)) else api
 
     // A public member of a documented package, declared by the sources, with no entry, and
     // under no hidden entity: a caution where it is declared, naming the entry to write.
@@ -376,7 +390,7 @@ object Overlay:
         entity.key == base || entity.key.starts(t"$base.") || entity.key.starts(t"$base#")
 
     def concealed(entity: Api.Entity): Boolean =
-      entity.hidden || entity.parent.let(Api.key(_)).let(current(_)).let(concealed).or(false)
+      entity.hidden || entity.parent.let(Api.key(_)).let(merged(_)).let(concealed).or(false)
 
     // A member which only overrides is documented by what it overrides; a parameter need not be
     // documented at all.
@@ -384,9 +398,9 @@ object Overlay:
       !entity.declarations.nil && entity.declarations.all: (d: Api.Declaration) =>
         d.overrides || d.modifiers.has(t"override")
 
-    current.entities.values.order(_.key).each: (entity: Api.Entity) =>
+    merged.entities.values.order(_.key).each: (entity: Api.Entity) =>
       val undocumented: Boolean = entity.own && !entity.removed && entity.doc.absent
-      val member: Boolean = current.format.documentable(entity)
+      val member: Boolean = merged.format.documentable(entity)
 
       if undocumented && member && within(entity) && !concealed(entity) && !overriding(entity) then
         val overlay: Optional[Overlay] = overlays.seek: (o: Overlay) =>
@@ -406,7 +420,7 @@ object Overlay:
 
         report(Tone.Warning, where, line, message, 13)
 
-    (current, problems.reverse)
+    (merged, problems.reverse)
 
 // One overlay file: the package it documents, what it says of the package, its entries, and
 // the failures of its format, which merging reports.
