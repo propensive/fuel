@@ -78,7 +78,10 @@ object Applicables:
 
   private val depth: Int = 3
 
-  // A type parameter's name to the key of the type it stands for, as unification binds it.
+  // A type parameter's name to the key of the type it stands for, as unification binds it. A
+  // binding has an entry for each type parameter of one declaration, and each way of extending
+  // it is a binding of its own beside the others, so one is copied to be extended
+  // (`linearEdit`): the copy is of a few entries.
   private type Binding = Map[Text, Text]
 
   // A given: its entity and the declaration which provides.
@@ -207,9 +210,10 @@ object Applicables:
     // The givens which satisfy a requirement under a binding, each with the binding extended:
     // `Unset` when it cannot be satisfied; an empty list when nothing need satisfy it (a type
     // class the model has no given of, or a shape which is no type class). The answer depends
-    // only on the requirement as bound, so it is kept by that.
-    @scala.caps.unsafe.untrackedCaptures
-    var answers: Map[(Shape, Int), Answer] = Map()
+    // only on the requirement as bound, so it is kept by that: in a table written in place, as
+    // there is an answer for each requirement asked of the whole model, and a `Map` would be
+    // copied whole for each.
+    val answers: Registry.Shared[(Shape, Int), Answer] = Registry.Shared()
 
     def satisfy(req: Shape, binding: Binding, depth: Int): Optional[List[(Provider, Binding)]] =
       val bound: Shape = substitute(req, binding)
@@ -265,12 +269,12 @@ object Applicables:
 
         case _ => List()
 
-      // Not computed in an update of the map: the answer recurs into `satisfy`, which must not
-      // update the map beneath itself.
-      val answer: Optional[List[(Provider, Binding)]] =
-        answers.at((bound, depth)).lay(computed)(_.found)
+      // Not computed while the table is held: the answer recurs into `satisfy`, which reads and
+      // writes the table itself.
+      val kept: Optional[Answer] = answers(_.probe((bound, depth), Unset))
 
-      answers = answers.define((bound, depth), Answer(answer))
+      val answer: Optional[List[(Provider, Binding)]] = kept.lay(computed)(_.found)
+      if kept.absent then answers(_((bound, depth)) = Answer(answer))
 
       answer.let: (found: List[(Provider, Binding)]) =>
         found.map { (provider, extended) => (provider, binding + extended) }
@@ -391,7 +395,8 @@ object Applicables:
       pairs.group(_(0))
 
     // The entities with what applies to them, and `scala.Any` with its package where the model
-    // has none and something extends every value.
+    // has none and something extends every value. The map is copied whole for each of the two
+    // (`linearEdit`), once for the model.
     val withAny: Map[Text, Api.Entity] =
       if api(any).present || found.at(any).absent then api.entities
       else

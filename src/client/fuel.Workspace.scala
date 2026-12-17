@@ -76,9 +76,11 @@ object Workspace:
     import strategies.throwUnsafely
     stratiform.Tels.Validation.validate(schemaSource.read[Tel].as[stratiform.Tels])
 
-  private case class Faults(items: List[(Tel.Error, Text)] = Nil)
-  extends Error(m"the configuration has ${items.size} faults"):
-    def +(error: Tel.Error, pointer: Text): Faults = Faults(items + List((error, pointer)))
+  private case class Faults(latest: List[(Tel.Error, Text)] = Nil)
+  extends Error(m"the configuration has ${latest.size} faults"):
+    // Kept latest first, as each is added to the front; `items` has them as they were found.
+    def items: List[(Tel.Error, Text)] = latest.reverse
+    def +(error: Tel.Error, pointer: Text): Faults = Faults((error, pointer) :: latest)
 
   // Every fault the schema finds in a configuration, with the path of what it concerns.
   def faults(tel: Tel): List[(Tel.Error, Text)] =

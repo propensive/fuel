@@ -35,7 +35,7 @@ package fuel
 import soundness.{Language as _, Query as _, *}
 
 import codepages.utf8Codepage
-import dysasymptotics.{linearEdit, linearSize}
+import dysasymptotics.linearSize
 import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Language, Token}
 import stratiform.Tels
@@ -172,9 +172,11 @@ object TelsFormat extends Format:
         Api.Entry(info = sentence, detail = detail, file = path, line = line)
 
   // The faults the schema of schemas finds, as they are accrued, each with its place.
-  private case class Faults(items: List[(Tel.Error, Span)] = Nil)
-  extends Error(m"the schema has ${items.size} faults"):
-    def +(error: Tel.Error, span: Span): Faults = Faults(items :+ (error, span))
+  private case class Faults(latest: List[(Tel.Error, Span)] = Nil)
+  extends Error(m"the schema has ${latest.size} faults"):
+    // Kept latest first, as each is added to the front; `items` has them as they were found.
+    def items: List[(Tel.Error, Span)] = latest.reverse
+    def +(error: Tel.Error, span: Span): Faults = Faults((error, span) :: latest)
 
   // A schema read from its file: its API, or what is wrong with it.
   def read(path: Text, text: Text): (Optional[Api], List[Block]) =

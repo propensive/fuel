@@ -36,7 +36,7 @@ package fuel
 import soundness.{Compilation as _, Language as _, Query as _, *}
 
 import collations.codepointCollation
-import dysasymptotics.{linearAccess, linearEdit, linearSize}
+import dysasymptotics.{linearAccess, linearSize}
 import filesystemBackends.javaBaseFilesystem
 import pyrocosm.{Block, Filing, Inline, Language, Purview, Shares, TerminalRenderer, Token, Tone}
 import soundness.collationComparable
@@ -5535,15 +5535,11 @@ define  user interface
         val done: Atomic.Ref[List[Text]] = Atomic.Ref(Nil)
         val begun: Promise[Unit] = Promise()
         val release: Promise[Unit] = Promise()
-        val latches: Atomic.Ref[Map[Text, Promise[Unit]]] = Atomic.Ref(Map())
+        val latches: Registry.Shared[Text, Promise[Unit]] = Registry.Shared()
 
         def latch(request: Text): Promise[Unit] =
           val fresh: Promise[Unit] = Promise()
-
-          val all: Map[Text, Promise[Unit]] = latches.revise: (all: Map[Text, Promise[Unit]]) =>
-            if all.at(request).present then all else all.define(request, fresh)
-
-          all.at(request).or(fresh)
+          latches(_.establish(request)(fresh))
 
         val latest: Latest[Text] = Latest: (request: Text) =>
           if request == held then

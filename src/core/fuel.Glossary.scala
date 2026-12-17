@@ -35,7 +35,7 @@ package fuel
 import soundness.*
 
 import codepages.utf8Codepage
-import dysasymptotics.{linearEdit, linearSize}
+import dysasymptotics.linearSize
 import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Tone}
 import soundness.collationComparable
@@ -119,10 +119,12 @@ object Glossary:
   def compound(keyword: Text, value: Text): Tel.Compound =
     Tel.Compound(keyword, Array(atom(value)), Unset, Array.empty)
 
-  private case class Faults(items: List[(Tel.Error, Text, Span)] = Nil)
-  extends Error(m"the glossary has ${items.size} faults"):
+  private case class Faults(latest: List[(Tel.Error, Text, Span)] = Nil)
+  extends Error(m"the glossary has ${latest.size} faults"):
+    // Kept latest first, as each is added to the front; `items` has them as they were found.
+    def items: List[(Tel.Error, Text, Span)] = latest.reverse
     def +(error: Tel.Error, pointer: Text, span: Span): Faults =
-      Faults(items :+ (error, pointer, span))
+      Faults((error, pointer, span) :: latest)
 
   // The code of a glossary's problem, `↯/f.25.4.<variant>`: a fault the schema finds, which
   // carries the TEL error's own code (1); a `term` where only a translation has one (2); a name

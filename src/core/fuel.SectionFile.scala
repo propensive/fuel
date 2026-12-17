@@ -35,7 +35,7 @@ package fuel
 import soundness.*
 
 import codepages.utf8Codepage
-import dysasymptotics.{linearEdit, linearSize}
+import dysasymptotics.linearSize
 import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Tone}
 
@@ -67,10 +67,12 @@ object SectionFile:
     import strategies.throwUnsafely
     stratiform.Tels.Validation.validate(schemaSource.read[Tel].as[stratiform.Tels])
 
-  private case class Faults(items: List[(Tel.Error, Text, Span)] = Nil)
-  extends Error(m"the section's file has ${items.size} faults"):
+  private case class Faults(latest: List[(Tel.Error, Text, Span)] = Nil)
+  extends Error(m"the section's file has ${latest.size} faults"):
+    // Kept latest first, as each is added to the front; `items` has them as they were found.
+    def items: List[(Tel.Error, Text, Span)] = latest.reverse
     def +(error: Tel.Error, pointer: Text, span: Span): Faults =
-      Faults(items :+ (error, pointer, span))
+      Faults((error, pointer, span) :: latest)
 
   // The code of a section's file's problem, `↯/f.25.7.<variant>`: a fault the schema finds,
   // which carries the TEL error's own code (1). The second and the third were of a
