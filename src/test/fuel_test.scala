@@ -5861,7 +5861,13 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
 
       object Commands extends Format:
         def id: Text = t"toy"
-        def title: Phrases.Phrase = en(t"Commands") | fr(t"Commandes") | de(t"Befehle")
+        def title: Phrases.Phrase =
+          import pyrocosm.Tongue.{it, pt, ru, zh, ja}
+          import Phrases.{tr, ko}
+
+          en(t"Commands") | fr(t"Commandes") | de(t"Befehle") | es(t"Comandos") |
+            it(t"Comandi") | pt(t"Comandos") | pl(t"Polecenia") | ru(t"Команды") | zh(t"命令") |
+            ja(t"コマンド") | tr(t"Komutlar") | Phrases.id(t"Perintah") | ko(t"명령")
         def language: Language = Language.Plain
         def noun: Text = t"tool"
 
@@ -6700,9 +6706,18 @@ entry .Channel
           given Locale[Phrases.Spoken] = Phrases.locale(tongue)
           Phrases.seeAlso()
 
-        (said(t"fr-CA"), said(t"de"), said(t"es"), said(Unset))
+        ( said(t"fr-CA"), said(t"de"), said(t"es"), said(t"pt-BR"), said(t"ko"), said(t"nl"),
+          said(Unset) )
 
-      . assert(_ == (t"Voir aussi", t"Siehe auch", t"See also", t"See also"))
+      . assert:
+          _ ==
+            ( t"Voir aussi", t"Siehe auch", t"Véase también", t"Veja também", t"함께 보기",
+              t"See also", t"See also" )
+
+      test(m"Fuel has words in every language Pyrocosm's interface is in"):
+        (Phrases.spoken.stdlib.size, pyrocosm.Tongue.chrome.all(Phrases.spoken.has(_)))
+
+      . assert(_ == (13, true))
 
       val terms: Text =
         t"tel 1.0\n\ndefine library\n  link /doc/guide/libraries.md\n  keyword lib\n  definition\n      A collection of code.\n\n      Other programs use it.\n\ndefine interface\n  definition  A shared boundary.\n\ndefine apple\n  definition\n      A fruit.\n"

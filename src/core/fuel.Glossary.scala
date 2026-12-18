@@ -369,7 +369,7 @@ case class Glossary(terms: List[Glossary.Term]):
     def see(destination: Inline.Destination, text: Text): Block =
       val link: Inline = Inline.Link(destination, Inline.text(text))
       val see: Inline = Inline.Textual(t"${Phrases.see()} ")
-      Block.Paragraph(List(see, link, Inline.Textual(t".")))
+      Block.Paragraph(List(see, link, Inline.Textual(Phrases.stop())))
 
     val defined: List[(Text, List[Block])] = listed.map: (term: Glossary.Term) =>
       val detail: List[Block] = Blocks.of(Parser.parse(term.definition), Nil, linker)
