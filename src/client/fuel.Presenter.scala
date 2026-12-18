@@ -303,7 +303,7 @@ object Presenter:
 
   // The deck's interface: its title, and the deck as the one panel.
   def interface(title: Text, deck: Block): Interface =
-    val content: Live[List[Block]] = Live(List(deck))
+    val content: Live[Sequence[Block]] = Live(Sequence(deck))
     val priority: Panel.Priority = Panel.Priority.Essential
     val panel: Panel = Panel(Panel.Id(t"slides"), Panel.Role.Primary, Unset, content, priority)
 

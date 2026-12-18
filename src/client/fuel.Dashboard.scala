@@ -147,7 +147,7 @@ final class Dashboard(audience: Audience = Audience()):
   @scala.caps.unsafe.untrackedCaptures
   private var lastNavigation: List[Block] = Nil
 
-  val navigation: Live[List[Block]] = Live(Nil)
+  val navigation: Live[Sequence[Block]] = Live(Sequence())
 
   // The API search, typed into the navigation panel: a code field, so that the front-end offers
   // its completions as it does Flame's; its text is coloured by the query's grammar.
@@ -158,8 +158,8 @@ final class Dashboard(audience: Audience = Audience()):
         notification = Control.Field.Notify.Keystrokes,
         placeholder = Phrases.searchHint() )
 
-  val content: Live[List[Block]] =
-    Live(List(Block.paragraph(Phrases.uncompiled())))
+  val content: Live[Sequence[Block]] =
+    Live(Sequence(Block.paragraph(Phrases.uncompiled())))
 
   // The tab's searches, done apart from the websocket's messages, so that a burst of
   // keystrokes is searched for once, as its last text, rather than at every text along the way.
@@ -176,7 +176,7 @@ final class Dashboard(audience: Audience = Audience()):
   // checked and shown under the lock `show` holds, so that a move made meanwhile is never
   // overwritten by the search it left.
   private def display(target: Target, blocks: List[Block]): Unit = synchronized:
-    if selected == target then content() = blocks
+    if selected == target then content() = blocks.to[Sequence]
 
   val interface: Interface =
     Interface
@@ -291,33 +291,44 @@ final class Dashboard(audience: Audience = Audience()):
 
     if navigation0 != lastNavigation then
       lastNavigation = navigation0
-      navigation() = navigation0
+      navigation() = navigation0.to[Sequence]
 
   // The selected page, shown now, unless it is a search, which is shown when it is done.
   private def show(): Unit = synchronized:
     selected.let:
       case Target.Document(section, path) =>
-        corpus.let(_.doc(section, path)).let: (doc: Doc) =>
-          // A document nothing translates is shown as it is written, and says so.
-          val notice: List[Block] =
-            if !Server.untranslated(tongue, section, path) then Nil
-            else List(Block.Notice(Tone.Info, Unset, List(Block.paragraph(Phrases.untranslated()))))
+        // The table is taken before the corpus is, so that a compile meanwhile is not given a
+        // document of the last one's; a document is kept as the sequence it is shown as, so
+        // that one shown again is the very content it was.
+        val documents: Memo[(Text, Text, Text), Sequence[Block]] = Server.documents
 
-          content() = notice + doc.blocks + doc.problems
+        corpus.let(_.doc(section, path)).let: (doc: Doc) =>
+          content() = documents((tongue.or(t""), locale.language.code, Doc.url(section, path))):
+            // A document nothing translates is shown as it is written, and says so.
+            val notice: List[Block] =
+              if !Server.untranslated(tongue, section, path) then Nil
+              else List(Block.Notice(Tone.Info, Unset, List(Block.paragraph(Phrases.untranslated()))))
+
+            (notice + doc.blocks + doc.problems).to[Sequence]
 
       case Target.Entity(key) =>
         // A page the compile did not render is rendered once, for every tab which reads it
         // so; the table is taken before the APIs are, so that a compile meanwhile is not
         // given a page of the last one's.
-        val demanded: Memo[(Text, Text, Text), List[Block]] = Server.demanded
+        val demanded: Memo[(Text, Text, Text), Sequence[Block]] = Server.demanded
         val read: Apis = apis
 
-        val page: List[Block] =
+        val page: Sequence[Block] =
           (if rendered then Server.page(tongue, key) else Unset).or:
             demanded((tongue.or(t""), locale.language.code, key)):
-              read.entity(key).let(Dashboard.render(_, read, locale)).or(Nil)
+              read.entity(key).let(Dashboard.render(_, read, locale)).or(Nil).to[Sequence]
 
-        content() = ApiPages.withIssues(page, Server.issues(key), locale)
+        // A page with no open issues is shown as it is kept.
+        val issues: List[Issue] = Server.issues(key)
+
+        content() =
+          if issues.nil then page
+          else ApiPages.withIssues(page.to[List], issues, locale).to[Sequence]
 
       case Target.Glossary() =>
         content() = Server.glossary(tongue)
@@ -327,7 +338,7 @@ final class Dashboard(audience: Audience = Audience()):
 
       case Target.Missing(path) =>
         val message: List[Block] = List(Block.paragraph(Phrases.noPage(path)()))
-        content() = List(Block.Notice(Tone.Warning, Inline.text(Phrases.notFound()), message))
+        content() = Sequence(Block.Notice(Tone.Warning, Inline.text(Phrases.notFound()), message))
 
   // The navigation: each section's documents, by title, then the API, the current page
   // marked.
