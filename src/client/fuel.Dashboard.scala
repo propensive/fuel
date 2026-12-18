@@ -116,10 +116,16 @@ final class Dashboard(audience: Audience = Audience()):
   private def corpus: Optional[Corpus] = Server.corpus(tongue)
   private def apis: Apis = Server.apis(tongue)
 
-  // The locale Fuel's own words are said in: the language read, where Fuel has words for it,
-  // else the first of the reader's it has.
+  // The locale Fuel's own words are said in: the language read, where it is one the reader
+  // would have and Fuel has words for it, else the first of the reader's it has — the
+  // documents being read in a language the reader did not ask for only because they are in
+  // none they did. Pyrocosm's own words are chosen the same way (`Audience.locale`).
   private given locale: Locale[Phrases.Spoken] =
-    val wanted: List[Text] = tongue.lay(audience.languages)(_ :: audience.languages)
+    val wanted: List[Text] = tongue.lay(audience.languages): (read: Text) =>
+      if pyrocosm.Tongue.choose(audience.languages, List(read)).present
+      then read :: audience.languages
+      else audience.languages + List(read)
+
     Phrases.locale(pyrocosm.Tongue.choose(wanted, Phrases.spoken))
 
   // Whether the pages the compile rendered say Fuel's words as this tab does: they are

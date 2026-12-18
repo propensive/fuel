@@ -386,7 +386,7 @@ object ApiPages:
       val notice: Inline =
         Inline.Textual(Phrases.removed(entity.name, until.version, entity.removed)())
 
-      val stop: Inline = Inline.Textual(t".")
+      val stop: Inline = Inline.Textual(Phrases.stop())
       val paragraph: Block = Block.Paragraph(List(notice) + replacement + List(stop))
       List(Block.Notice(Tone.Warning, Unset, List(paragraph)))
 
