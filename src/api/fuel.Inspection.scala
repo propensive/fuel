@@ -1148,6 +1148,10 @@ object Inspection:
           record(parent, name, own, declaration, false, where)
           forward(parent, name, symbol)
           parameters(typeForm(parent, name), paramLists(symbol), own)
+        // An object is a class and the value which holds its one instance, a `lazy val` to the
+        // compiler: the class is recorded as the object (`template`), and the value is not a
+        // `val` beside it. A given object's value is the given, which says what it provides.
+        else if symbol.isValDef && flags.is(Flags.Module) && !flags.is(Flags.Given) then ()
         else if symbol.isValDef || valueCase(symbol) then
           val kind: Api.Kind =
             if flags.is(Flags.Enum) && flags.is(Flags.Case) then Api.Kind.Case

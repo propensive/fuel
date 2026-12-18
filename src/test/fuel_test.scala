@@ -2106,6 +2106,45 @@ object Util:
 
       . assert(_ == (true, Api.Kind.CaseClass, Api.Kind.Object))
 
+      // Compiled apart from the sample, whose members other suites count.
+      test(m"an object within an object is an object, not the lazy val which holds it"):
+        val nest: Text = t"""package nested
+
+object Nest:
+  opaque type Tag = String
+
+  object Tag:
+    def tag(text: String): Tag = text
+
+  class Inner
+  object Inner
+  object Alone
+"""
+
+        val saved: Text = scratch(t"fuel-api-nested")
+
+        Checking.session(classpath, Nil): (checker: Checker) =>
+          checker.build(Map(t"Nest.scala" -> nest), saved)
+
+        val walked: Api | Throwable = Inspection.walk(List(saved), Nil, entries)
+
+        def kinds(key: Text): Optional[(Optional[Api.Kind], Optional[Api.Kind], Int)] =
+          walked match
+            case api: Api =>
+              api(key).let: (nested: Api.Entity) =>
+                (nested.template.let(_.kind), nested.definition.let(_.kind), nested.overloads.size)
+
+            case _ =>
+              Unset
+
+        (kinds(t"nested.Nest.Tag"), kinds(t"nested.Nest.Inner"), kinds(t"nested.Nest.Alone"))
+
+      . assert:
+          _ ==
+            ( (Api.Kind.Type, Api.Kind.Object, 0),
+              (Api.Kind.Class, Api.Kind.Object, 0),
+              (Unset, Api.Kind.Object, 0) )
+
       test(m"a field is a member of the type, and a companion method of the term"):
         ( entity(t"sample.Doc#title").let(_.definition.let(_.kind)),
           entity(t"sample.Doc.parse").let(_.definition.let(_.kind)) )
