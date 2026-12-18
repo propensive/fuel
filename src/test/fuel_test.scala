@@ -7146,16 +7146,35 @@ entry .Channel
 
       . assert(_ == List(true, true))
 
+      test(m"a page shown again is the very content it was, until a compile"):
+        publish()
+        val dashboard: fuel.Dashboard = reading(t"en")
+        val paths: List[Text] = List(guide, own, dependency.let(_.url).or(guide))
+
+        def shown(path: Text): Sequence[Block] =
+          locate(dashboard, path)
+          dashboard.content()
+
+        val first: List[Sequence[Block]] = paths.map(shown)
+        val again: List[Sequence[Block]] = paths.map(shown)
+        publish()
+        val anew: Sequence[Block] = shown(guide)
+
+        val kept: Boolean = first.zip(again).all { (one, other) => same(one, other) }
+        (first.all(!_.nil), kept, same(first.head, anew), first.head == anew)
+
+      . assert(_ == (true, true, false, true))
+
       test(m"a page rendered when asked for is kept for the next to ask, until a compile"):
         publish()
         val address: Text = t"sample.Doc"
         val key: (Text, Text, Text) = (t"fr", t"fr", address)
         locate(reading(t"fr"), own)
-        val kept: List[Block] = Server.demanded(key)(Nil)
+        val kept: Sequence[Block] = Server.demanded(key)(Sequence())
         locate(reading(t"fr"), own)
-        val again: List[Block] = Server.demanded(key)(Nil)
+        val again: Sequence[Block] = Server.demanded(key)(Sequence())
         publish()
-        (kept.nil, same(kept, again), Server.demanded((t"fr", t"fr", t"other"))(Nil).nil)
+        (kept.nil, same(kept, again), Server.demanded((t"fr", t"fr", t"other"))(Sequence()).nil)
 
       . assert(_ == (false, true, true))
 
@@ -7165,9 +7184,9 @@ entry .Channel
 
         // A page there is not is said anew each time it is shown, which a document is not.
         locate(dashboard, t"/nowhere")
-        val first: List[Block] = dashboard.content()
+        val first: Sequence[Block] = dashboard.content()
         dashboard.tick()
-        val second: List[Block] = dashboard.content()
+        val second: Sequence[Block] = dashboard.content()
         publish()
         dashboard.tick()
         (same(first, second), same(second, dashboard.content()), second == dashboard.content())
@@ -7238,13 +7257,13 @@ entry .Channel
         val dashboard: fuel.Dashboard = reading(t"en")
         val renderer: pyrocosm.HtmlRenderer = pyrocosm.HtmlRenderer()
         locate(dashboard, own)
-        val before: List[Block] = dashboard.navigation()
+        val before: Sequence[Block] = dashboard.navigation()
         locate(dashboard, dependency.let(_.url).or(guide))
-        val after: List[Block] = dashboard.navigation()
+        val after: Sequence[Block] = dashboard.navigation()
         locate(dashboard, guide)
-        val last: List[Block] = dashboard.navigation()
+        val last: Sequence[Block] = dashboard.navigation()
 
-        def sent(before: List[Block], after: List[Block]): (Boolean, Boolean) =
+        def sent(before: Sequence[Block], after: Sequence[Block]): (Boolean, Boolean) =
           val grafts: Optional[List[pyrocosm.Graft]] =
             pyrocosm.Graft.between(before, after, renderer)
 

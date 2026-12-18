@@ -52,8 +52,8 @@ object Server:
   case class Reading
     ( corpus:   Corpus,
       apis:     Apis,
-      glossary: List[Block] = Nil,
-      terms:    Glossary    = Glossary.none )
+      glossary: Sequence[Block] = Sequence(),
+      terms:    Glossary        = Glossary.none )
 
   @scala.caps.unsafe.untrackedCaptures
   @volatile
@@ -79,7 +79,7 @@ object Server:
 
   @scala.caps.unsafe.untrackedCaptures
   @volatile
-  private var pages0: Map[Text, List[Block]] = Map()
+  private var pages0: Map[Text, Sequence[Block]] = Map()
 
   @scala.caps.unsafe.untrackedCaptures
   @volatile
@@ -91,7 +91,7 @@ object Server:
 
   @scala.caps.unsafe.untrackedCaptures
   @volatile
-  private var glossary0: List[Block] = Nil
+  private var glossary0: Sequence[Block] = Sequence()
 
   @scala.caps.unsafe.untrackedCaptures
   @volatile
@@ -130,9 +130,9 @@ object Server:
   def publish
     ( corpus:   Corpus,
       api:      Api                        = Api.empty,
-      pages:    Map[Text, List[Block]] = Map(),
+      pages:    Map[Text, Sequence[Block]] = Map(),
       imports:  List[Text]                 = Nil,
-      glossary: List[Block]                = Nil,
+      glossary: Sequence[Block]            = Sequence(),
       standard: List[Locator]           = Scope.standard,
       terms:    Glossary                   = Glossary.none,
       formats:  List[Api]                  = Nil,
@@ -151,6 +151,7 @@ object Server:
     glossary0 = glossary
     standard0 = standard
     demanded0 = Memo()
+    documents0 = Memo()
     edition0.since(_ + 1L)
 
     // What the first reader of each language would otherwise wait for is built now, apart, on
@@ -185,6 +186,7 @@ object Server:
   def withdraw(): Unit =
     readings0 = Map()
     demanded0 = Memo()
+    documents0 = Memo()
     edition0.since(_ + 1L)
     ()
 
@@ -212,7 +214,7 @@ object Server:
 
   // An entity's page as the compile rendered it, if a language reads it so: the language the
   // API is documented in, or one which says nothing else of the entity.
-  def page(tongue: Optional[Text], key: Text): Optional[List[Block]] =
+  def page(tongue: Optional[Text], key: Text): Optional[Sequence[Block]] =
     reading(tongue).lay(page(key)): (reading: Reading) =>
       val same: Boolean =
         reading.apis.entity(key).let(_.doc) == apis.entity(key).let(_.doc)
@@ -225,15 +227,16 @@ object Server:
   def apis: Apis = Apis(api0 :: formats0)
   def imports: List[Text] = imports0
   def standard: List[Locator] = standard0
-  def glossary: List[Block] = glossary0
+  def glossary: Sequence[Block] = glossary0
   def terms: Glossary = terms0
 
   // The glossary as a language reads it.
-  def glossary(tongue: Optional[Text]): List[Block] = reading(tongue).let(_.glossary).or(glossary0)
+  def glossary(tongue: Optional[Text]): Sequence[Block] =
+    reading(tongue).let(_.glossary).or(glossary0)
   def terms(tongue: Optional[Text]): Glossary = reading(tongue).let(_.terms).or(terms0)
   def edition: Long = edition0()
 
-  def page(key: Text): Optional[List[Block]] = pages0.at(key)
+  def page(key: Text): Optional[Sequence[Block]] = pages0.at(key)
 
   // The pages rendered when a reader asked for them, which the compile did not render — a
   // dependency's, or any in a language whose words are not the compile's — each kept by the
@@ -241,9 +244,18 @@ object Server:
   // the next compile, which begins with none.
   @scala.caps.unsafe.untrackedCaptures
   @volatile
-  private var demanded0: Memo[(Text, Text, Text), List[Block]] = Memo()
+  private var demanded0: Memo[(Text, Text, Text), Sequence[Block]] = Memo()
 
-  def demanded: Memo[(Text, Text, Text), List[Block]] = demanded0
+  def demanded: Memo[(Text, Text, Text), Sequence[Block]] = demanded0
+
+  // The documents as they are shown — a notice that one is not translated, its blocks and its
+  // problems, as one sequence — each kept by the language it is read in, its section and its
+  // path until the next compile, so that a document shown again is the content it was.
+  @scala.caps.unsafe.untrackedCaptures
+  @volatile
+  private var documents0: Memo[(Text, Text, Text), Sequence[Block]] = Memo()
+
+  def documents: Memo[(Text, Text, Text), Sequence[Block]] = documents0
 
   private val hashes: Memo[(Text, Long, Long), Text] = Memo()
 

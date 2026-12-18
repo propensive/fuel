@@ -989,16 +989,26 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
     val glossaried: Readings =
       readings.to[List].map: (tongue: Text, reading: Server.Reading) =>
         val read: Glossary = terms(tongue)
-        tongue -> reading.copy(glossary = glossaryPage(read, tongue, reading.apis), terms = read)
+        val page: Sequence[Block] = glossaryPage(read, tongue, reading.apis).to[Sequence]
+        tongue -> reading.copy(glossary = page, terms = read)
 
       . to[Map]
 
     // A partial compile checks its part, and replaces nothing: what the daemon serves, and
     // what the output directory holds, are still the last whole compile's.
     if !config.partial then
+      // The pages are kept as the sequences they are shown as, so that a page shown again is
+      // the very content it was.
+      val pages: Map[Text, Sequence[Block]] =
+        outcome.let(_(2)).or(Map()).to[List].map: (key: Text, page: List[Block]) =>
+          key -> page.to[Sequence]
+
+        . to[Map]
+
       Server.publish
-        ( corpus, api, outcome.let(_(2)).or(Map()), config.imports,
-          glossaryPage(glossary, languages.head, apis), Scope.standardOf(config.options), glossary,
+        ( corpus, api, pages, config.imports,
+          glossaryPage(glossary, languages.head, apis).to[Sequence],
+          Scope.standardOf(config.options), glossary,
           apis.others, languages, glossaried )
 
       fuel.Help.publish(config.root)
