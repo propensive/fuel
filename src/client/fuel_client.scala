@@ -354,7 +354,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
                 Attend.interrupt()
                 frontend.stop()
                 Out.println(t"fuel: the presentation has stopped")
-                Exit.Ok
+                Exit.Ok: Exit
 
           case _ =>
             val label: Text = usage(1).label

@@ -278,6 +278,12 @@ object Checking:
 
     given (Compiler.Event is Loggable) = Loggable.silent[Compiler.Event]
 
+    // The compiler in anthology's own classloader, and not a copy in one of its own: only a
+    // session of that compiler has a front end, and fuel types and highlights in the front end.
+    // That a macro on the classpath might be shadowed by fuel's own copy is what
+    // `-Zisolated-macros`, below, answers.
+    given Scalac.Loading = Scalac.Loading.Shared
+
     // Macros resolve their classes from the session's classpath, not from fuel's own: fuel
     // carries its own Soundness, and a macro on the project's classpath, run against fuel's
     // copy of a library it uses, fails wherever the two versions differ (Proscala's

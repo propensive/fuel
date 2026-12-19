@@ -223,7 +223,8 @@ object Blocks:
   :   Embedding.ScalaCode =
 
     Embedding.ScalaCode
-      ( checker, path, session, fixture, linker, cache, base, section, Runner.running, phrasing )
+      ( checker, path, session, fixture, linker, cache, base, section, fuel.Runner.running,
+        phrasing )
 
   // Inline code, whose tokens link when the linker says it is a reference: a qualified name a
   // link for each segment. A sigil (`#Name` for a type, `.name` for a term) says what is meant
