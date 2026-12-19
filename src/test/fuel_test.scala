@@ -5862,12 +5862,11 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
       object Commands extends Format:
         def id: Text = t"toy"
         def title: Phrases.Phrase =
-          import pyrocosm.Tongue.{it, pt, ru, zh, ja}
-          import Phrases.{tr, ko}
+          import pyrocosm.Tongue.{en, fr, de, es, it, pt, pl, ru, zh, ja, tr, ko}
 
           en(t"Commands") | fr(t"Commandes") | de(t"Befehle") | es(t"Comandos") |
             it(t"Comandi") | pt(t"Comandos") | pl(t"Polecenia") | ru(t"Команды") | zh(t"命令") |
-            ja(t"コマンド") | tr(t"Komutlar") | Phrases.id(t"Perintah") | ko(t"명령")
+            ja(t"コマンド") | tr(t"Komutlar") | pyrocosm.Tongue.id(t"Perintah") | ko(t"명령")
         def language: Language = Language.Plain
         def noun: Text = t"tool"
 

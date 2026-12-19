@@ -147,7 +147,7 @@ object Search:
   private def ints(list: java.util.ArrayList[Integer]): Array[Int] =
     val array = Array.allocate[Int](list.size)
 
-    def recur(at: Int): Unit = if at < array.length then
+    def recur(at: Int): Unit = if at < list.size then
       array(at) = list.get(at).nn.intValue
       recur(at + 1)
 
@@ -157,7 +157,7 @@ object Search:
   private def texts(list: java.util.ArrayList[String]): Array[Text] =
     val array = Array.allocate[Text](list.size)
 
-    def recur(at: Int): Unit = if at < array.length then
+    def recur(at: Int): Unit = if at < list.size then
       array(at) = list.get(at).nn.tt
       recur(at + 1)
 
@@ -293,13 +293,17 @@ final class Search private (api: Api, lattice: Lattice):
 
   // The entries posted by each head they have: counted, so that each head's have a place, and
   // then put there.
+  //
+  // An array still being filled is read through `raw` in the methods within this one: what
+  // `readUnchecked` takes, a read-only array, is a capability of the method which reads, and an
+  // array made outside it cannot flow into one.
   private def postings(heads: Entry => List[Int]): Postings =
     val starts = Array.allocate[Int](lattice.size + 1)
 
     def count(index: Int): Unit = if index < entries.length then
       def tally(heads: List[Int]): Unit = heads match
         case head :: more =>
-          if head >= 0 then starts(head + 1) = starts.readUnchecked(head + 1) + 1
+          if head >= 0 then starts(head + 1) = starts.raw(head + 1) + 1
           tally(more)
 
         case Nil =>
@@ -311,16 +315,16 @@ final class Search private (api: Api, lattice: Lattice):
     count(0)
 
     def accumulate(id: Int): Unit = if id < lattice.size then
-      starts(id + 1) = starts.readUnchecked(id + 1) + starts.readUnchecked(id)
+      starts(id + 1) = starts.raw(id + 1) + starts.raw(id)
       accumulate(id + 1)
 
     accumulate(0)
 
     val next = Array.allocate[Int](lattice.size + 1)
-    val indices = Array.allocate[Int](starts.readUnchecked(lattice.size))
+    val indices = Array.allocate[Int](starts.raw(lattice.size))
 
     def copy(id: Int): Unit = if id <= lattice.size then
-      next(id) = starts.readUnchecked(id)
+      next(id) = starts.raw(id)
       copy(id + 1)
 
     copy(0)
@@ -329,8 +333,8 @@ final class Search private (api: Api, lattice: Lattice):
       def place(heads: List[Int]): Unit = heads match
         case head :: more =>
           if head >= 0 then
-            indices(next.readUnchecked(head)) = index
-            next(head) = next.readUnchecked(head) + 1
+            indices(next.raw(head)) = index
+            next(head) = next.raw(head) + 1
 
           place(more)
 
@@ -477,7 +481,7 @@ final class Search private (api: Api, lattice: Lattice):
     // exclusive, to its own.
     def fill(at: Int, length: Int): Unit =
       if at >= all.size then
-        if length < lengths.length then
+        if length < longest + 2 then
           lengths(length) = at
           fill(at, length + 1)
       else
@@ -539,16 +543,16 @@ final class Search private (api: Api, lattice: Lattice):
         def cells(line: Int, column: Int, diagonal: Int, least: Int): Int =
           if column > width then least
           else
-            val above: Int = row.readUnchecked(column)
+            val above: Int = row.raw(column)
             val cost: Int = if left.charAt(line - 1) == right.charAt(column - 1) then 0 else 1
-            val cell: Int = (diagonal + cost).min(above + 1).min(row.readUnchecked(column - 1) + 1)
+            val cell: Int = (diagonal + cost).min(above + 1).min(row.raw(column - 1) + 1)
             row(column) = cell
             cells(line, column + 1, above, least.min(cell))
 
         def lines(line: Int): Int =
-          if line > left.length then row.readUnchecked(width)
+          if line > left.length then row.raw(width)
           else
-            val diagonal: Int = row.readUnchecked(0)
+            val diagonal: Int = row.raw(0)
             row(0) = line
             if cells(line, 1, diagonal, line) > bound then bound + 1 else lines(line + 1)
 

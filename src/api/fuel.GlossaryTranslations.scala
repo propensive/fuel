@@ -141,7 +141,7 @@ object GlossaryTranslations:
 
           val definition: Text =
             if name.lower == term.name.lower then read
-            else original.lay(read) { (note: Text => Text) => t"$read\n\n${note(term.name)}" }
+            else original.lay(read) { note => t"$read\n\n${note(term.name)}" }
 
           Glossary.Term
             ( name, definition, entry.link.or(term.link), path, entry.line, entry.keywords,
