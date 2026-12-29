@@ -81,8 +81,10 @@ object FuelBolts:
   // which was not understood; a tracker; a configured path which does not exist; the
   // compiler, which failed rather than reporting; and a presentation's recording. The second
   // was `fuel translate`'s, and is no longer raised; nor is the fourth, `daemon`, since a
-  // failure which escapes a command is reported by Pyrocosm's backstop as `↯/f.14.11`. A
-  // retired number stays reserved, and is never given to another error.
+  // failure which escapes a command is reported by Pyrocosm's backstop as `↯/f.14.11`; nor
+  // the fifth, `usage`, since a command line which was not understood is every tool's
+  // `↯/f.14.1` (`Tool#misuse`). A retired number stays reserved, and is never given to
+  // another error.
   final val alignment   = 1
   final val sections    = 3
   final val daemon      = 4

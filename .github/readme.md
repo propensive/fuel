@@ -55,10 +55,13 @@ error, with where it was thrown, and the command exits with status 18. Fuel's ow
 
 Every error, diagnostic and failure fuel reports is named by a bolt code, the scheme of all of
 Propensive's projects: `↯/f.25` to `↯/f.28` are fuel's (its core, API, client and launcher), as
-`FuelBolts` declares, and `↯/f.27.5.7 usage: fuel show <file>` is printed after its code's
-label. A code which carries another names the error reported on account of it: a glossary's
-fault the TEL schema finds, `↯/f.25.4.1/s.…`, carries the TEL error's own code. The record of
-what every code means is `bolt.tel` in
+`FuelBolts` declares, and a failure is printed after its code's label, on the standard error,
+as `fuel: ↯/f.25.1 doc/a.md could not be read`. A command line fuel did not understand has the
+code it has in every Pyrocosm tool, as `fuel: ↯/f.14.1 usage: fuel show <file>`: an operand
+missing or one too many, or an option the command does not take, which is named. A code which
+carries another names the error reported on account of it: a glossary's fault the TEL schema
+finds, `↯/f.25.4.1/s.…`, carries the TEL error's own code. The record of what every code means
+is `bolt.tel` in
 [propensive/pyrocosm](https://github.com/propensive/pyrocosm).
 
 `fuel compile` reads every `*.md` in each configured section's directory, parses it as

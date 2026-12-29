@@ -37,14 +37,14 @@ import scala.caps
 // Excluded from the umbrella: `Compilation`, anthology's, which would outrank fuel's own.
 import soundness.{Compilation as _, Query as _, *}
 
-import dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.linearSize
 import interpreters.posixInterpreter
 import probates.cancelProbate
 import pyrocosm.Boards.{show as showBoard}
 import pyrocosm.Tool
 import pyrocosm.standardRendering.given
-import pyrocosm.{ambient, Attend, Block, Board, Digests, Filing, Notices, TerminalRenderer, Token,
-  Tone}
+import pyrocosm.{ambient, operands, strays, words, Attend, Block, Board, CliBolts, Digests, Filing,
+  Notices, TerminalRenderer, Token, Tone}
 import soundness.collationComparable
 import sortingAlgorithms.timsort
 import collations.codepointCollation
@@ -216,6 +216,35 @@ object ui:
     Setting[Boolean]
       ( t"checkLinks", t"fetch every link to the web, and fail on one which does not answer" )
 
+  // The settings of the configuration (`Workspace.load`), which every command that reads it
+  // takes as options too. Each takes a value, a Boolean one as `--session true`: this is what
+  // tells an operand from an option's value (`operands`), and an option a command takes from
+  // one it does not (`strays`).
+  val settings: List[Flag | Setting] =
+    List
+      ( Classpath, Document, ScalacOption, Session, Fixtures, Source, Overlay, Schema, Imports,
+        Output, Glossary, CheckLinks, RecordBrowser, PresentPort )
+
+  // How each command is written, as its misuse says.
+  object synopsis:
+    val present: Text =
+      t"fuel present <file> [--transcript <file>] [--autoplay] " +
+        t"[--align <recording or alignment>] [--language <language>]"
+
+    val record: Text =
+      t"fuel record <file> --transcript <file> --align <recording> [--video <file.webm>] " +
+        t"[--size 1920x1080] [--rate 60] [--mode light|dark] [--language <language>]"
+
+    val transcript: Text = t"fuel transcript <file> <transcript>"
+    val show: Text = t"fuel show <file>"
+    val search: Text = t"fuel search <query>"
+
+    val compile: Text =
+      t"fuel compile [--force] [--language <language>[,<language>…]] [<path>…]"
+
+    val sync: Text = t"fuel sync [github <owner/repo>]"
+    val github: Text = t"fuel sync github <owner/repo>"
+
 // Fuel as a Pyrocosm tool: `about`, `install`, `quit` and `--version` come from `Tool`, as does
 // the search for `.pyrocosm/fuel/config.tel`, and the dashboard a config's `serve` launches.
 // Capitalised, since a `val fuel` would clash with the launcher's `object fuel`.
@@ -247,10 +276,20 @@ object Client uses parasite.threads, surveillance.Watcher:
 
 // The dispatch is a method rather than the body of the `cli` block: that block runs on a
 // connection's task and may retain only what is durable.
+//
+// Each command says which options it takes, and which of them take a value: the words of its
+// command line which are neither are its operands (`operands`), and an option it does not take
+// is a misuse of it (`strays`), as an operand missing or one too many is. `help`, `--help` and
+// `-h` are `Fuel.standard`'s, before any of this.
 private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, Configurator)
 :   Execution =
 
   val directory: Text = summon[Cli].workingDirectory.directory()
+
+  // What a command which reads the configuration takes besides its own options: the
+  // configuration's settings, and those the daemon's services declare.
+  val services: List[Flag | Setting] = Fuel.serviceSettings
+  val settings: List[Flag | Setting] = ui.settings + services
 
   arguments match
     // `fuel present <file>`: a presentation's slides in a browser, until Ctrl+C.
@@ -263,16 +302,10 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       ui.Said()
       ui.Spoken()
 
-      // The operand is the first word which is not a flag, nor a flag's value.
-      val words: List[Text] = rest.map(_())
-
-      val operand: Optional[Text] = words.indexed.filter: (word: Text, index: Ordinal) =>
-        val flags: List[Text] = List(t"--align", t"--alignment", t"--transcript", t"--language")
-        val valued: Boolean = before(words, index).lay(false)(flags.has(_))
-        !word.starts(t"-") && !valued
-
-      . head.let(_(0))
-
+      val own: List[Flag | Setting] = List(ui.Align, ui.Said, ui.Spoken)
+      val valued: List[Flag | Setting] = own + settings
+      val strays: List[Text] = rest.strays(ui.Autoplay :: valued)
+      val operands: List[Text] = rest.operands(valued).words
       val autoplay0: Boolean = ui.Autoplay().present
 
       val port: Int = ui.PresentPort() match
@@ -280,9 +313,8 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         case _          => Presenter.port
 
       execute:
-        given Stdio = summon[Invocation].stdio
+        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
         given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
-        val stdio: Stdio = summon[Stdio]
 
         val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
         val said: Optional[Text] = ui.Said.value.let(absolute(directory, _))
@@ -291,8 +323,8 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         // `--align` plays the presentation to the recording's times, so it implies `--autoplay`.
         val autoplay: Boolean = autoplay0 || align.present
 
-        operand match
-          case operand: Text =>
+        operands match
+          case List(operand) if strays.nil =>
             val prepared =
               Presenter.prepare
                 ( config, absolute(directory, operand), width, autoplay, align, said, language )
@@ -322,10 +354,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
                 Exit.Ok: Exit
 
           case _ =>
-            val label: Text = usage(1).label
-            val form: Text = t"fuel present <file> [--transcript <file>] [--autoplay] [--align <recording or alignment>] [--language <language>]"
-            Out.println(t"fuel: $label usage: $form")
-            Tool.UsageError
+            Fuel.misuse(ui.synopsis.present, strays)
 
     // `fuel record <file> --transcript <file> --align <recording>`: a video of the
     // presentation, played to the times the recording says its transcript, with the recording
@@ -340,25 +369,20 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       ui.Rate()
       ui.Mode()
 
-      val words: List[Text] = rest.map(_())
+      val own: List[Flag | Setting] =
+        List(ui.Align, ui.Said, ui.Spoken, ui.Video, ui.Size, ui.Rate, ui.Mode)
 
-      val operand: Optional[Text] = words.indexed.filter: (word: Text, index: Ordinal) =>
-        val flags: List[Text] =
-          List
-            ( t"--align", t"--alignment", t"--transcript", t"--language", t"--video", t"--size",
-              t"--rate", t"--mode" )
+      val valued: List[Flag | Setting] = own + settings
 
-        val valued: Boolean = before(words, index).lay(false)(flags.has(_))
-        !word.starts(t"-") && !valued
-
-      . head.let(_(0))
+      val strays: List[Text] = rest.strays(valued)
+      val operand: Optional[Text] = rest.operands(valued).words.head
 
       val browser: Optional[Text] = ui.RecordBrowser() match
         case text: Text => absolute(directory, text)
         case _          => Unset
 
       execute:
-        given Stdio = summon[Invocation].stdio
+        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
         given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
 
         val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
@@ -381,21 +405,17 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
           Exit | Tool.UsageError.type | NoDocument.type | Misaligned.type | Unaligned.type |
             Incoherent.type | Unrecorded.type
 
-        def misused: Outcome =
-          val form: Text = t"fuel record <file> --transcript <file> --align <recording> [--video <file.webm>] [--size 1920x1080] [--rate 60] [--mode light|dark] [--language <language>]"
-          Out.println(t"fuel: ${usage(9).label} usage: $form")
-          Tool.UsageError
-
         def unrecorded(failure: Recorder.Failure): Outcome =
           val lines: List[Text] = failure.message.cut(t"\n")
-          Out.println(t"fuel: ${Recorder.bolt(failure.variant).label} ${lines.head.or(t"")}")
-          lines.skip(1).each { (line: Text) => Out.println(t"fuel: $line") }
+          Fuel.complain(Recorder.bolt(failure.variant), lines.head.or(t""))
+          lines.skip(1).each: (line: Text) => Err.println(t"fuel: $line")
           Unrecorded
 
         val sound: Boolean = mode.lay(true) { (mode: Text) => mode == t"light" || mode == t"dark" }
 
         (operand, align, said, size, rate) match
-          case (operand: Text, align: Text, said: Text, size: Recorder.Size, rate: Int) if sound =>
+          case (operand: Text, align: Text, said: Text, size: Recorder.Size, rate: Int)
+          if sound && strays.nil =>
             if !onDisk(align) || !Aligner.isAudio(align)
             then unrecorded(Recorder.Failure(1, t"$align is not a recording, which is the sound of the video"))
             else
@@ -432,56 +452,90 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
                       Exit.Ok
 
           case _ =>
-            misused
+            Fuel.misuse(ui.synopsis.record, strays): Outcome
 
     // `fuel transcript <file> <transcript>`: a transcript of a presentation, set to the
     // terminal's width, and checked against the presentation's states.
     case ui.Transcript() :: rest =>
-      val operands: List[Text] = rest.map(_()).filter(!_.starts(t"-"))
-      ambient(transcript(directory, operands.head, operands.skip(1).head))
+      val strays: List[Text] = rest.strays(services)
+      val operands: List[Text] = rest.operands(services).words
+      ambient(transcript(directory, operands, strays))
 
-    // `fuel compile`: read the settings here, where completion mode registers them, and
-    // compile within the execution.
     // `fuel show <file>`: one document, compiled as `compile` would, set in the terminal.
     case ui.Show() :: rest =>
       val config: Workspace.Config = Workspace.load(directory)
-      val operand: Optional[Text] = rest.map(_()).filter(!_.starts(t"-")).head
-      ambient(show(config, directory, operand))
+      val strays: List[Text] = rest.strays(settings)
+      val operands: List[Text] = rest.operands(settings).words
+      ambient(show(config, directory, operands, strays))
 
     // `fuel search <query>`: the daemon's API, searched; `-Type` is a term of the query, so only
-    // a `--flag` is not.
+    // a `--flag` is not, and none is one `search` takes.
     case ui.Search() :: rest =>
-      ambient(searchApi(rest.map(_()).filter(!_.starts(t"--")).join(t" ")))
+      val words: List[Text] = rest.words
+      val strays: List[Text] = rest.strays(services).filter(_.starts(t"--"))
+      ambient(searchApi(words.filter(!_.starts(t"--")).join(t" "), strays))
 
     // `fuel compile [--language <languages>] [<path>…]`: everything, or a part of it: the
-    // documents and the overlays at the paths named, read in the languages named.
+    // documents and the overlays at the paths named, read in the languages named. The settings
+    // are read here, where completion mode registers them, and the compile is within the
+    // execution.
     case ui.Compile() :: rest =>
       val config: Workspace.Config = Workspace.load(directory)
       val force: Boolean = ui.Force().present
 
-      // Registered here, so that it is offered and documented; its value is a word of the
-      // command line, as its operands are.
+      // Registered here, so that it is offered and documented; its value is read in the
+      // execution, where a flag's value is a value.
       ui.Spoken()
-      val words: List[Text] = rest.map(_())
-      ambient(compile(config, force, directory, words))
+      val valued: List[Flag | Setting] = ui.Spoken :: settings
+      val strays: List[Text] = rest.strays(ui.Force :: valued)
+      val paths: List[Text] = rest.operands(valued).words
+
+      // A `--language` with nothing after it names no language.
+      val wanting: Boolean = rest.words.reverse.head.lay(false)(_ == t"--language")
+
+      // An execution of its own, and not `ambient`'s, since a flag's value is read only
+      // where the execution's `Effectful` is, which `ambient` does not pass on to its body.
+      execute:
+        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
+        given Console = caps.unsafe.unsafeAssumePure(summon[Console])
+        given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
+
+        given WorkingDirectory =
+          caps.unsafe.unsafeAssumePure(summon[Invocation].workingDirectory)
+
+        type Outcome = Exit | Tool.Missing.type | Tool.Failed.type | Tool.UsageError.type
+
+        if !strays.nil then Fuel.misuse(ui.synopsis.compile, strays): Outcome
+        else compile(config, force, directory, paths, ui.Spoken.value, wanting)
 
     // `fuel sync github <owner/repo>`: attach the repository's issues, fetch them now, and keep
     // them fresh while serving; `fuel sync` alone fetches every attached target's again.
     case ui.Sync() :: ui.Github() :: rest =>
       val config: Workspace.Config = Workspace.load(directory)
-      val operand: Optional[Text] = rest.map(_()).filter(!_.starts(t"-")).head
-      val target: Optional[Sync.Target] = operand.let { name => Sync.Target.parse(List(t"github", name)) }
-      ambient(sync(config, directory, target, named = true))
+      val strays: List[Text] = rest.strays(settings)
 
-    case ui.Sync() :: _ =>
+      val target: Optional[Sync.Target] = rest.operands(settings).words match
+        case List(name) => Sync.Target.parse(List(t"github", name))
+        case _          => Unset
+
+      ambient:
+        if !strays.nil || target.absent then Fuel.misuse(ui.synopsis.github, strays)
+        else sync(config, directory, target)
+
+    case ui.Sync() :: rest =>
       val config: Workspace.Config = Workspace.load(directory)
-      ambient(sync(config, directory, Unset, named = false))
+      val strays: List[Text] = rest.strays(settings)
+      val operands: List[Text] = rest.operands(settings).words
+
+      ambient:
+        if !strays.nil || !operands.nil then Fuel.misuse(ui.synopsis.sync, strays)
+        else sync(config, directory, Unset)
 
     case _ =>
-      ambient
-        ( Fuel.usage
-            ( List
-                ( ui.Compile, ui.Show, ui.Search, ui.Present, ui.Record, ui.Transcript, ui.Sync ) ) )
+      val own: List[Subcommand] =
+        List(ui.Compile, ui.Show, ui.Search, ui.Present, ui.Record, ui.Transcript, ui.Sync)
+
+      ambient(Fuel.usage(own))
 
 // Compiles every configured directory into the daemon's corpus, which the dashboard shows, and
 // reports a line per section and a line per file that could not be read.
@@ -491,24 +545,20 @@ private def width(using Environment): Int = Fuel.columns
 // the project's cache, polled, merged and kept, and the issues are indexed against the API the
 // daemon serves and published to its pages; then the daemon's refresher keeps them fresh. A
 // poll which fails leaves the target's last state, and the command fails.
-private def sync
-  ( config: Workspace.Config, directory: Text, target: Optional[Sync.Target], named: Boolean )
+private def sync(config: Workspace.Config, directory: Text, target: Optional[Sync.Target])
   ( using Stdio, Environment, WorkingDirectory, Monitor )
 :   Exit | Tool.UsageError.type | SyncFailed.type =
 
   val cache: Text = Sync.directory(config.root)
   val targets: List[Sync.Target] = target.let(List(_)).or(Sync.targets(config.sync, cache))
 
-  if named && target.absent then
-    Out.println(t"fuel: ${usage(4).label} usage: fuel sync github <owner/repo>")
-    Tool.UsageError
-  else if targets.nil then
+  if targets.nil then
     val message: Text = t"nothing is attached: fuel sync github <owner/repo> attaches a repository"
-    Out.println(t"fuel: ${usage(5).label} $message")
+    Fuel.complain(CliBolts(CliBolts.usage), message)
     Tool.UsageError
   else
     val token: Optional[Text] = Fuel.credential(t"github", directory)
-    Server.notices().each { (notice: Text) => Out.println(t"fuel: $notice") }
+    Server.notices().each: (notice: Text) => Err.println(t"fuel: $notice")
 
     @scala.caps.unsafe.untrackedCaptures
     var failed: Boolean = false
@@ -517,8 +567,7 @@ private def sync
       val fetched: Sync.Fetched = Sync.fetch(target, cache, token)
 
       fetched.failure.let: (message: Text) =>
-        val label: Text = tracker(1).label
-        Out.println(t"fuel: $label the issues of ${target.text} could not be fetched: $message")
+        Fuel.complain(tracker(1), t"the issues of ${target.text} could not be fetched: $message")
         failed = true
 
       if fetched.failure.absent then
@@ -535,37 +584,33 @@ private def sync
       Out.println(t"fuel: ${state.target}: $count")
 
     if Server.api.entities.nil then
-      Out.println(t"fuel: no API has been compiled; the issues are attached by the next fuel compile")
+      Err.println
+        ( t"fuel: no API has been compiled; the issues are attached by the next fuel compile" )
 
     unresolved.each: (number: Int, name: Text) =>
-      Out.println(t"fuel: #${number.show} names `$name`, which nothing resolves")
+      Err.println(t"fuel: #${number.show} names `$name`, which nothing resolves")
 
     Sync.watch(cache, token)
     if failed then SyncFailed else Exit.Ok
 
-// What a compile's words ask for of a configuration: all of it, where they name no path and
-// no language; a part of it, where they do; or what is wrong with what they name.
+// What a compile's command line asks for of a configuration: all of it, where it names no path
+// and no language; a part of it, where it does; or what is wrong with what it names.
 //
 // A path is a document, an overlay, or a directory of them, written from the directory the
-// command is run in, and must be within a section's directory. A language is one the store
-// has; several are separated by commas, and the language the documents are written in is read
-// whichever are named, since every other is read against it.
-private[fuel] def partly(config: Workspace.Config, directory: Text, words: List[Text])
+// command is run in, and must be within a section's directory: `operands` are the paths. A
+// language is one the store has: `language` is what `--language` was given, in which several
+// are separated by commas, and `wanting` says that it was given nothing. The language the
+// documents are written in is read whichever are named, since every other is read against it.
+private[fuel] def partly
+  ( config:    Workspace.Config,
+    directory: Text,
+    operands:  List[Text],
+    language:  Optional[Text] = Unset,
+    wanting:   Boolean        = false )
 :   Workspace.Config | Text =
 
   val flag: Text = t"--language"
-
-  val operands: List[Text] = words.indexed.filter: (word: Text, index: Ordinal) =>
-    !word.starts(t"-") && !before(words, index).lay(false)(_ == flag)
-
-  . map(_(0))
-
-  val named: List[Text] = words.indexed.bind: (word: Text, index: Ordinal) =>
-    if before(words, index).lay(false)(_ == flag) then word.cut(t",").filter(_ != t"")
-    else if word.starts(t"$flag=") then word.skip(flag.length + 1).cut(t",").filter(_ != t"")
-    else Nil
-
-  val wanting: Boolean = words.reverse.head.lay(false)(_ == flag)
+  val named: List[Text] = language.lay(Nil: List[Text])(_.cut(t",").filter(_ != t""))
 
   def clean(path: Text): Text =
     val whole: Text = absolute(directory, if path.starts(t"./") then path.skip(2) else path)
@@ -598,14 +643,20 @@ private[fuel] def partly(config: Workspace.Config, directory: Text, words: List[
     val within: Workspace.Config = if paths.nil then config else config.copy(only = paths)
     if named.nil then within else within.speaking(named)
 
-private def compile(config0: Workspace.Config, force: Boolean, directory: Text, words: List[Text])
+private def compile
+  ( config0:   Workspace.Config,
+    force:     Boolean,
+    directory: Text,
+    paths:     List[Text],
+    language:  Optional[Text],
+    wanting:   Boolean )
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
 :   Exit | Tool.Missing.type | Tool.Failed.type | Tool.UsageError.type =
 
-  partly(config0, directory, words) match
+  partly(config0, directory, paths, language, wanting) match
     case complaint: Text =>
-      Out.println(t"fuel: ${usage(10).label} $complaint")
-      Out.println(t"fuel: usage: fuel compile [--force] [--language <language>[,<language>…]] [<path>…]")
+      Fuel.complain(CliBolts(CliBolts.usage), complaint)
+      Err.println(t"fuel: usage: ${ui.synopsis.compile}")
       Tool.UsageError
 
     case config: Workspace.Config =>
@@ -618,11 +669,11 @@ private def compile(config: Workspace.Config, force: Boolean)
   if config.documents.nil then
     // What is wrong with the sections the configuration has, if that is why there is none.
     config.badSections.each: (reason: Text, code: fulminate.Bolt) =>
-      Out.println(t"fuel: ${code.label} $reason")
+      Fuel.complain(code, reason)
 
-    Out.println(t"fuel: ${Workspace.bolt(11).label} no section of documents is configured")
+    Fuel.complain(Workspace.bolt(11), t"no section of documents is configured")
 
-    Out.println
+    Err.println
       ( t"fuel: add `section <name> <dir>` to .pyrocosm/fuel/config.tel, and a `store <dir>` " +
           t"where a Jiku store holds the documents" )
 
@@ -645,7 +696,7 @@ private def compile(config: Workspace.Config, force: Boolean)
 
             . protect(board.showBoard()(work()))
 
-    if board.let(_.aborted).or(false) then Out.println(t"fuel: the compile was abandoned")
+    if board.let(_.aborted).or(false) then Err.println(t"fuel: the compile was abandoned")
 
     // Every diagnostic, rendered as the terminal renders them: at its place, with its excerpt —
     // unless each was printed as it was found.
@@ -664,8 +715,7 @@ private def attached(config: Workspace.Config)
 :   Unit =
 
   config.badSync.each: (line: Text) =>
-    val label: Text = tracker(2).label
-    Out.println(t"fuel: $label `sync $line` names no tracker: a target is `github <owner/repo>`")
+    Fuel.complain(tracker(2), t"`sync $line` names no tracker: a target is `github <owner/repo>`")
 
   val cache: Text = Sync.directory(config.root)
   val targets: List[Sync.Target] = Sync.targets(config.sync, cache)
@@ -678,13 +728,12 @@ private def attached(config: Workspace.Config)
         val fetched: Sync.Fetched = Sync.fetch(target, cache, token)
 
         fetched.failure.let: (message: Text) =>
-          val label: Text = tracker(1).label
-          Out.println(t"fuel: $label the issues of ${target.text} could not be fetched: $message")
+          Fuel.complain(tracker(1), t"the issues of ${target.text} could not be fetched: $message")
 
         fetched.state
 
     Sync.publish(states).each: (number: Int, name: Text) =>
-      Out.println(t"fuel: issue #${number.show} names `$name`, which nothing resolves")
+      Err.println(t"fuel: issue #${number.show} names `$name`, which nothing resolves")
 
     Sync.watch(cache, token)
 
@@ -1051,7 +1100,7 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
           Out.println(t"$tongue: ${work.percent.show}% translated$left")
 
     if config.classpath.nil
-    then Out.println(t"fuel: no classpath is configured, so no fragment was compiled")
+    then Err.println(t"fuel: no classpath is configured, so no fragment was compiled")
 
     val result: Exit | Tool.Failed.type = if faulty(progress.problems) then Tool.Failed else Exit.Ok
     result
@@ -1477,12 +1526,12 @@ private def rendered
 // A transcript of a presentation, printed as it is set, wrapped to the terminal's width, words
 // whole, a cue's words as any others; what the presentation's reading reports follows it, and
 // where the transcript does not cohere with the presentation, which is a failure.
-private def transcript(directory: Text, operand: Optional[Text], said: Optional[Text])
+private def transcript(directory: Text, operands: List[Text], strays: List[Text])
   ( using Stdio, Environment )
 :   Exit | Tool.UsageError.type | NoDocument.type | Incoherent.type =
 
-  operand.let { (operand: Text) => said.let { (said: Text) => (operand, said) } } match
-    case (operand: Text, said: Text) =>
+  operands match
+    case List(operand, said) if strays.nil =>
       val path: Text = absolute(directory, operand)
       val file: Text = absolute(directory, said)
       val renderer = TerminalRenderer()
@@ -1517,19 +1566,19 @@ private def transcript(directory: Text, operand: Optional[Text], said: Optional[
                 Exit.Ok
 
         case _ =>
-          Out.println(t"fuel: ${unreadable.label} $path could not be read")
+          Fuel.complain(unreadable, t"$path could not be read")
           NoDocument
 
     case _ =>
-      Out.println(t"fuel: ${usage(6).label} usage: fuel transcript <file> <transcript>")
-      Tool.UsageError
+      Fuel.misuse(ui.synopsis.transcript, strays)
 
-private def show(config: Workspace.Config, directory: Text, operand: Optional[Text])
+private def show
+  ( config: Workspace.Config, directory: Text, operands: List[Text], strays: List[Text] )
   ( using Stdio, Environment )
 :   Exit | Tool.UsageError.type | NoDocument.type | Tool.Failed.type =
 
-  operand match
-    case operand: Text =>
+  operands match
+    case List(operand) if strays.nil =>
       val path: Text = absolute(directory, operand)
 
       compiled(config, path) match
@@ -1545,36 +1594,35 @@ private def show(config: Workspace.Config, directory: Text, operand: Optional[Te
           if faulty(doc.problems) then Tool.Failed else Exit.Ok
 
         case _ =>
-          Out.println(t"fuel: ${unreadable.label} $path could not be read")
+          Fuel.complain(unreadable, t"$path could not be read")
           NoDocument
 
     case _ =>
-      Out.println(t"fuel: ${usage(7).label} usage: fuel show <file>")
-      Tool.UsageError
+      Fuel.misuse(ui.synopsis.show, strays)
 
 // Searches the API the daemon last compiled, printing each declaration found over its key and
 // its page.
-private def searchApi(text: Text)(using Stdio): Exit | Tool.UsageError.type =
-  if text.trim == t"" then
-    Out.println(t"fuel: ${usage(8).label} usage: fuel search <query>")
-    Tool.UsageError
+private def searchApi(text: Text, strays: List[Text])(using Stdio)
+:   Exit | Tool.UsageError.type =
+
+  if text.trim == t"" || !strays.nil then Fuel.misuse(ui.synopsis.search, strays)
   else
     val apis: Apis = Server.apis
 
     Query.read(text, apis.vocabulary) match
       case error: Query.Error =>
-        Out.println(t"fuel: ${error.bolt.label} ${error.message.text} (at ${error.offset.show})")
+        Fuel.complain(error.bolt, t"${error.message.text} (at ${error.offset.show})")
         Tool.UsageError
 
       case query: Query =>
         if apis.isEmpty then
-          Out.println(t"fuel: no API has been compiled; run fuel compile in a project")
+          Err.println(t"fuel: no API has been compiled; run fuel compile in a project")
           Exit.Ok
         else
           val outcome: Search.Outcome = apis.search(query, Server.terms)
           val scope: Scope = Scope.document(Server.imports, Server.standard)
           val renderer: TerminalRenderer = TerminalRenderer()
-          outcome.notices.each: (notice: Text) => Out.println(t"fuel: $notice")
+          outcome.notices.each: (notice: Text) => Err.println(t"fuel: $notice")
 
           outcome.terms.each: (term: Glossary.Term) =>
             Out.println(t"${term.name}  /glossary#${term.slug}")
@@ -1635,10 +1683,6 @@ def readText(file: Text): Optional[Text] =
 // The files beneath a directory whose names end with a suffix, in order.
 def filesBeneath(root: Path on Linux, suffix: Text): List[Text] =
   Filing.beneath(root).map(_.encode).filter(_.ends(suffix)).order(identity(_))
-
-// The word before the one at `index`, if there is one.
-private def before(words: List[Text], index: Ordinal): Optional[Text] =
-  if index.n0 == 0 then Unset else words.at(Ordinal.zerary(index.n0 - 1))
 
 // A computation of the compiler's, or, if it fails, what `fallback` makes of its failure. The
 // compiler fails not only with exceptions but with errors — an `AssertionError` of its own, a
@@ -1717,14 +1761,6 @@ private def unavailable(config: Workspace.Config, missing: List[Text], present: 
 private def absent(location: Block.Location, text: Text, variant: Int): Block =
   val code: fulminate.Bolt = FuelBolts(FuelBolts.client, FuelBolts.missing, variant)
   Block.Diagnostic(Tone.Failure, location, List(Block.paragraph(text)), code = code)
-
-// The code of a command line which was not understood, `↯/f.27.5.<variant>`: of `fuel present`
-// (1); of `fuel sync`, without a repository (4) or with nothing attached (5); and of
-// `fuel transcript` (6), `fuel show` (7) and `fuel search` (8) without what they take; and of
-// `fuel record` (9). The second and the third were of `fuel translate`, and are no longer
-// raised.
-private def usage(variant: Int): fulminate.Bolt =
-  FuelBolts(FuelBolts.client, FuelBolts.usage, variant)
 
 // The code of a file which could not be read, as the core's diagnostic of one has it.
 private def unreadable: fulminate.Bolt = FuelBolts(FuelBolts.core, FuelBolts.unreadable)
