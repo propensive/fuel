@@ -36,7 +36,6 @@ import soundness.*
 
 import codepages.utf8Codepage
 import dysasymptotics.{linearAccess, linearSize}
-import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Tone}
 
 // A table, written in a fence marked ` ```tabular `, as a TEL document of the schema `tabular`,
@@ -101,15 +100,6 @@ object Tables:
   private def bolt(variant: Int): fulminate.Bolt =
     FuelBolts(FuelBolts.core, FuelBolts.table, variant)
 
-  // The faults the schema finds, as they are accrued: each TEL error, with the path of what it
-  // concerns and where that is.
-  private case class Faults(latest: List[(Tel.Error, Text, Span)] = Nil)(using Diagnostics)
-  extends Error(m"the table has ${latest.size} faults"):
-    // Kept latest first, as each is added to the front; `items` has them as they were found.
-    def items: List[(Tel.Error, Text, Span)] = latest.reverse
-    def +(error: Tel.Error, pointer: Text, span: Span): Faults =
-      Faults((error, pointer, span) :: latest)
-
   // A cell which is a number: digits, perhaps signed, grouped, with a fraction, an exponent or
   // a percentage.
   private def numeric(cell: Text): Boolean = cell match
@@ -121,15 +111,11 @@ object Tables:
     case t"end"   => Block.Alignment.End
     case _        => Unset
 
-  // A path's keywords, without the indices of repeated fields: `/column/1/title` is
-  // `column`, `title`.
-  private def keywords(pointer: Text): List[Text] =
-    pointer.cut(t"/").filter { segment => segment != t"" && safely(segment.as[Int]).absent }
-
   // What a fault TEL finds means in a table.
-  private def explain(error: Tel.Error, pointer: Text): Text =
+  private def explain(fault: pyrocosm.Tels.Fault): Text =
     import Tel.Error.Reason
-    val path: List[Text] = keywords(pointer)
+    val error: Tel.Error = fault.error
+    val path: List[Text] = Compounds.keywords(fault)
     val last: Text = path.reverse.head.or(t"")
 
     error.reason match
@@ -193,25 +179,19 @@ object Tables:
               (position: Tel.Error.Position) =>
                 place(position.line, position.column, Unset, message, code)
 
-        val faults: Faults =
-          validate[Tel.Focus](Faults()):
-            case error: Tel.Error =>
-              val pointer: Text = prior.let(_.pointer.encode).or(t"/")
-              accrual + (error, pointer, prior.lay(Span.empty)(_.span))
-
-          . protect(Tel.Type.assign(tel, schema))
-
         // A fault without a place of its own — a missing member — is put at its parent's.
-        val found: List[Fault] = faults.items.map: (error, pointer, span) =>
-          val message: Text = explain(error, pointer)
-          val code: fulminate.Bolt = bolt(1).carrying(error.bolt)
+        val found: List[Fault] =
+          pyrocosm.Tels.faults(tel, schema).map: (fault: pyrocosm.Tels.Fault) =>
+            val message: Text = explain(fault)
+            val code: fulminate.Bolt = bolt(1).carrying(fault.error.bolt)
+            val span: Span = fault.span
 
-          if span.exists then
-            val line: Int = span.startLine.lay(1)(_.n1)
-            val column: Int = span.startColumn.lay(1)(_.n1)
-            place(line, column, span.length, message, code)
-          else
-            at(pointer.cut(t"/").filter(_ != t"").reverse.skip(1).reverse, message, code)
+            if span.exists then
+              val line: Int = span.startLine.lay(1)(_.n1)
+              val column: Int = span.startColumn.lay(1)(_.n1)
+              place(line, column, span.length, message, code)
+            else
+              at(fault.components.reverse.skip(1).reverse, message, code)
 
         if !found.nil then found else
           val table: Table = tel.as[Table]

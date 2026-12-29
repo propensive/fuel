@@ -5783,7 +5783,7 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
         t"tel 1.0\n\n$text".read[Tel]
 
       def sectionFaults(text: Text): Int =
-        Workspace.faults(configuration(text)).count(_(1).starts(t"/section"))
+        Workspace.faults(configuration(text)).count(_.pointer.starts(t"/section"))
 
       val inline: Text =
         t"store .\n  at release=1.2.0\nsection guide docs en-US section.tel\n  overlay api\n  glossary glossary.tel\nsession\nclasspath a.jar\n"

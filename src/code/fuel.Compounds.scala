@@ -50,6 +50,12 @@ object Compounds:
   def children(compound: Tel.Compound): List[Tel.Compound] =
     compound.children.to[List].bind(_.compounds.to[List])
 
+  // The keywords of the path of a fault a schema finds, the outermost first, without the
+  // indices of repeated fields: `/column/1/title` is `column`, `title`. What a fault is said
+  // of is its last keyword, and never an index.
+  def keywords(fault: pyrocosm.Tels.Fault): List[Text] =
+    fault.components.filter: (component: Text) => safely(component.as[Int]).absent
+
   // The line (from 1) of the keyword of the compound at `path` in `tel`, which must have been
   // read with its positions; 1 where it has none.
   def line(tel: Tel, path: List[Text]): Int =

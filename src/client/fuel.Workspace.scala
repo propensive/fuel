@@ -34,9 +34,7 @@ package fuel
 
 import soundness.*
 
-import codepages.utf8Codepage
 import dysasymptotics.{linearAccess, linearSize}
-import errorDiagnostics.emptyDiagnostics
 import pyrocosm.Tool
 import pyrocosm.decodables.boolean
 
@@ -63,34 +61,13 @@ object Workspace:
 
   case class Sections(store: Optional[Depository] = Unset, section: List[Section] = Nil)
 
-  // The schema of the configuration, a TEL schema document among the resources: read through
-  // the thread-context classloader, since under Burdock the system one sees only the
-  // launcher's own jar.
+  // The schema of the configuration, a TEL schema document among the resources, read as
+  // Pyrocosm reads one.
   val schemaResource: Text = t"fuel/config.schema.tel"
-
-  def schemaSource: Text =
-    Classloader.threadContext.resource(schemaResource).let(_.utf8).or:
-      panic(m"the resource $schemaResource is missing")
-
-  lazy val schema: stratiform.Tels =
-    import strategies.throwUnsafely
-    stratiform.Tels.Validation.validate(schemaSource.read[Tel].as[stratiform.Tels])
-
-  private case class Faults(latest: List[(Tel.Error, Text)] = Nil)
-  extends Error(m"the configuration has ${latest.size} faults"):
-    // Kept latest first, as each is added to the front; `items` has them as they were found.
-    def items: List[(Tel.Error, Text)] = latest.reverse
-    def +(error: Tel.Error, pointer: Text): Faults = Faults((error, pointer) :: latest)
+  lazy val schema: stratiform.Tels = pyrocosm.Tels.schema(schemaResource)
 
   // Every fault the schema finds in a configuration, with the path of what it concerns.
-  def faults(tel: Tel): List[(Tel.Error, Text)] =
-    val found: Faults =
-      validate[Tel.Focus](Faults()):
-        case error: Tel.Error => accrual + (error, prior.let(_.pointer.encode).or(t"/"))
-
-      . protect(Tel.Type.assign(tel, schema))
-
-    found.items
+  def faults(tel: Tel): List[pyrocosm.Tels.Fault] = pyrocosm.Tels.faults(tel, schema)
 
   // The code of what is wrong with the configuration's sections, `↯/f.27.3.<variant>`: a fault
   // the schema finds, which carries the TEL error's own code (1); a section's name which cannot
@@ -318,11 +295,11 @@ object Workspace:
 
     // The faults the schema finds in the sections, each as a sentence.
     val unschematic: List[Problem] = project.config.lay(Nil: List[Problem]): (tel: Tel) =>
-      faults(tel).bind: (error: Tel.Error, pointer: Text) =>
-        val path: List[Text] = pointer.cut(t"/").filter(_ != t"")
+      faults(tel).bind: (fault: pyrocosm.Tels.Fault) =>
+        val path: List[Text] = fault.components
 
         if path.head.or(t"") != t"section" && path.head.or(t"") != t"store" then Nil
-        else List((explain(tel, error, path), bolt(1).carrying(error.bolt)))
+        else List((explain(tel, fault.error, path), bolt(1).carrying(fault.error.bolt)))
 
     // The configuration as the schema reads it, where it finds no fault.
     val written: Optional[Sections] =
