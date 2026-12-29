@@ -270,17 +270,18 @@ object Recorder:
     if onDisk(ffmpeg(home)) then Unset else
       Err.println(t"fuel: installing ffmpeg into ${home.env} (once)")
 
-      Aligner.run(installCommand(home), home) match
-        case (0, _) if onDisk(ffmpeg(home)) => Unset
-        case (_, output)                    => t"micromamba could not install ffmpeg:\n${tail(output)}"
+      val ran: pyrocosm.Processes.Ran = Aligner.run(installCommand(home), home)
+
+      if ran.ok && onDisk(ffmpeg(home)) then Unset
+      else t"micromamba could not install ffmpeg:\n${tail(ran.output)}"
 
   // A recording's duration, in seconds.
   def duration(home: Aligner.Home, audio: Text)(using Environment): Optional[Double] =
-    Aligner.run(probeCommand(home, audio), home) match
-      case (0, output) => safely(output.trim.cut(t"\n").head.trim.as[Double]).let: seconds =>
-        if seconds > 0.0 then seconds else Unset
+    val ran: pyrocosm.Processes.Ran = Aligner.run(probeCommand(home, audio), home)
 
-      case _ => Unset
+    if !ran.ok then Unset else
+      safely(ran.output.trim.cut(t"\n").head.trim.as[Double]).let: seconds =>
+        if seconds > 0.0 then seconds else Unset
 
   // The deck served at `url`, recorded to `output` with `audio` as its sound: the browser and
   // the encoder made ready, the page opened with the clock in it and waited for, with its

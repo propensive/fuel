@@ -35,7 +35,6 @@ package fuel
 import soundness.*
 
 import filesystemBackends.javaBaseFilesystem
-import filesystemOptions.dereferenceSymlinks
 import instantiables.epochMillisecondsInstantiable
 import pyrocosm.{Block, Digests}
 import systems.javaBaseSystem
@@ -257,12 +256,7 @@ object Server:
 
   def documents: Memo[(Text, Text, Text), Sequence[Block]] = documents0
 
-  private val hashes: Memo[(Text, Long, Long), Text] = Memo()
-
-  // A path's size and modification time, if it is a regular file.
-  private def stamp(path: Path on Linux): Optional[(Long, Long)] =
-    safely:
-      if path.entry() != File then Unset else (path.filesize().long, path.modified[Long]())
+  private val hashes: Memo[(Text, Text), Text] = Memo()
 
   // A classpath entry's hash, computed once per size and modification time of the entry.
   def hash(entry: Text): Text =
@@ -270,8 +264,7 @@ object Server:
 
     def tree: Text = Digests.tree(path)
 
-    stamp(path).lay(tree): (size: Long, modified: Long) =>
-      hashes((entry, size, modified))(tree)
+    Digests.stamp(path).lay(tree) { (stamp: Digests.Stamp) => hashes((entry, stamp.text))(tree) }
 
   // A jar's model, walked once per version of the jar. The model of a version the jar no
   // longer is, is let go: a jar which is built again and again while the daemon runs (a

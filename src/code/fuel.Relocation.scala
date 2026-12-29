@@ -39,12 +39,18 @@ import pyrocosm.Block
 // A fence's output moved to wherever the fence now is: its code blocks' numbering and its
 // diagnostics' lines in this document shifted by the lines its fence moved, which is what lets
 // prose change around a fence without the fence being compiled again. A diagnostic in another
-// file — a fixture's — stays where it is.
+// file — a fixture's — stays where it is. The walk is Pyrocosm's, which reaches every block
+// within a block, whatever its kind: a code block in a table's cell or beneath a note moves
+// with the rest.
 object Relocation:
   def shift(blocks: List[Block], path: Text, delta: Int): List[Block] =
     if delta == 0 then blocks else blocks.map(shift(_, path, delta))
 
-  def shift(block: Block, path: Text, delta: Int): Block = block match
+  def shift(block: Block, path: Text, delta: Int): Block =
+    block.transform(blocks = moved(_, path, delta))
+
+  // One block moved, whose own blocks have been already.
+  private def moved(block: Block, path: Text, delta: Int): Block = block match
     case code: Block.Code =>
       code.copy(start = code.start.let(_ + delta))
 
@@ -54,20 +60,7 @@ object Relocation:
           if location.path != path then location
           else location.copy(line = location.line.let(_ + delta))
 
-      diagnostic.copy
-        ( location = location,
-          message  = shift(diagnostic.message, path, delta),
-          excerpt  = shift(diagnostic.excerpt, path, delta),
-          detail   = shift(diagnostic.detail, path, delta) )
-
-    case Block.Group(content)     => Block.Group(shift(content, path, delta))
-    case Block.Quotation(content) => Block.Quotation(shift(content, path, delta))
-
-    case Block.Listing(ordered, items) =>
-      val shifted: List[Block.Item] = items.map: (item: Block.Item) =>
-        item.copy(content = shift(item.content, path, delta))
-
-      Block.Listing(ordered, shifted)
+      diagnostic.copy(location = location)
 
     case other =>
       other

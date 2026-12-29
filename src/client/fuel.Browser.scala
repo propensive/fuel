@@ -41,7 +41,6 @@ import httpBackends.javaNetHttp
 import internetAccess.online
 import logging.silentLogging
 import pyrocosm.Filing
-import systems.javaBaseSystem
 
 // The browser a presentation is recorded in, installed and driven by fuel: Chrome's headless
 // shell, a build of Chrome with no window, published for each platform by Chrome for Testing
@@ -55,19 +54,19 @@ object Browser:
 
   // Chrome for Testing's name for the running JVM's platform, as its archives are named;
   // `Unset` where it publishes none.
-  def platform(os: Text, arch: Text): Optional[Text] =
-    val arm: Boolean = arch.lower == t"aarch64" || arch.lower == t"arm64"
-    val intel: Boolean = arch.lower == t"x86_64" || arch.lower == t"amd64"
+  def platform(os: Text, arch: Text): Optional[Text] = platform(pyrocosm.Platform.of(os, arch))
 
-    if !arm && !intel then Unset
-    else if os.lower.contains(t"mac") || os.lower.contains(t"darwin")
-    then (if arm then t"mac-arm64" else t"mac-x64")
-    else if os.lower.contains(t"linux") then (if arm then t"linux-arm64" else t"linux64")
-    else Unset
+  def platform(platform: pyrocosm.Platform): Optional[Text] =
+    import pyrocosm.Platform.{Arch, Os}
 
-  def platform: Optional[Text] =
-    def property(name: Text): Text = summon[System](name).or(t"")
-    platform(property(t"os.name"), property(t"os.arch"))
+    platform match
+      case pyrocosm.Platform(Os.Macos, Arch.X64)   => t"mac-x64"
+      case pyrocosm.Platform(Os.Macos, Arch.Arm64) => t"mac-arm64"
+      case pyrocosm.Platform(Os.Linux, Arch.X64)   => t"linux64"
+      case pyrocosm.Platform(Os.Linux, Arch.Arm64) => t"linux-arm64"
+      case _                                       => Unset
+
+  def platform: Optional[Text] = platform(pyrocosm.Platform.host)
 
   def archiveUrl(platform: Text): Text =
     t"https://storage.googleapis.com/chrome-for-testing-public/$version/$platform/chrome-headless-shell-$platform.zip"

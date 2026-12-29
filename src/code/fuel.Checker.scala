@@ -171,23 +171,13 @@ object Checking:
 
   // The names of the objects of a session's fragments (`fuel_<document>_<n>`, as
   // `Embedding.ScalaCode` names them) in a unit's text, each once, in the order they are first
-  // met; and the one the unit declares. Soundness has nothing which finds every match of a
-  // pattern in a text, so these are the JDK's.
-  private val objects: java.util.regex.Pattern =
-    java.util.regex.Pattern.compile("fuel_[A-Za-z0-9_]+_[0-9]+").nn
-
-  private val declaration: java.util.regex.Pattern =
-    java.util.regex.Pattern.compile("(?m)^object (fuel_[A-Za-z0-9_]+_[0-9]+) \\{").nn
-
+  // met; and the one the unit declares, which is the first to begin a line of it.
   private def named(code: Text): List[Text] =
-    val matcher: java.util.regex.Matcher = objects.matcher(code.s).nn
+    code.search(r"fuel_[A-Za-z0-9_]+_[0-9]+").to[List].distinct
 
-    def recur(found: List[Text]): List[Text] =
-      if !matcher.find() then found.reverse else
-        val name: Text = matcher.group().nn.tt
-        recur(if found.has(name) then found else name :: found)
-
-    recur(Nil)
+  private def declaring(line: Text): Optional[Text] = line match
+    case r"object $name(fuel_[A-Za-z0-9_]+_[0-9]+) \{.*" => name
+    case _                                                => Unset
 
   // The language features a unit turns on, by the imports at its head (`import scala.language.…`,
   // as `Embedding.ScalaCode` writes one for each `feature` a document has said).
@@ -255,8 +245,24 @@ object Checking:
       context.fresh.setSetting(setting, setting.value ++ added)
 
   private def declared(code: Text): Text =
-    val matcher: java.util.regex.Matcher = declaration.matcher(code.s).nn
-    if matcher.find() then matcher.group(1).nn.tt else t""
+    code.cut(t"\n").map(declaring(_)).compact.head.or(t"")
+
+  // A unit with the object it declares, `own`, given another name: the first line which
+  // declares it is the one rewritten, and the rest of the text is as it was.
+  private def renaming(code: Text, own: Text, name: Text): Text =
+    val opening: Text = t"object $own {"
+
+    def recur(lines: List[Text], done: List[Text]): List[Text] = lines match
+      case line :: rest if line.starts(opening) =>
+        done.reverse + (t"object $name {${line.skip(opening.length)}" :: rest)
+
+      case line :: rest =>
+        recur(rest, line :: done)
+
+      case _ =>
+        done.reverse
+
+    recur(code.cut(t"\n"), Nil).join(t"\n")
 
   // The session is one checker over a succession of warm compilers, which does two things a
   // compiler alone does not.
@@ -511,8 +517,7 @@ object Checking:
             val source: SourceCode =
               if !deferred(code, mode, context) || erroneous then checked else
                 val scratch: Text = t"${own}_checked"
-                val pattern: String = "(?m)^object "+own.s+" \\{"
-                val renamed: Text = code.s.replaceFirst(pattern, "object "+scratch.s+" {").nn.tt
+                val renamed: Text = renaming(code, own, scratch)
                 asked += 1
                 val unit: Map[Text, Text] = Map(t"$scratch.scala" -> renamed)
                 val (_, _, notices) = compiler(captured).compile(unit)
