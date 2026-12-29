@@ -34,14 +34,12 @@ package fuel
 
 import soundness.*
 
-import alphabets.hexLowerCase
 import dysasymptotics.linearSize
 import filesystemBackends.javaBaseFilesystem
 import httpBackends.javaNetHttp
 import internetAccess.online
 import logging.silentLogging
-import providers.javaBaseProvider
-import pyrocosm.{Filing, Processes}
+import pyrocosm.{Digests, Filing, Processes}
 
 // Montreal Forced Aligner, installed and run by fuel: a recording of a presentation's
 // transcript is aligned against the transcript, and the alignment — the time each word is
@@ -144,9 +142,7 @@ object Aligner:
 
   // The key an alignment is cached by: the recording's bytes, the transcript, and the model.
   def key(audio: Data, transcript: Text, model: Text = english): Text =
-    val sound: Text = audio.digest[Sha2[256]].serialize[Hex]
-    val words: Text = t"$transcript\n$model\n$mfaSpec".digest[Sha2[256]].serialize[Hex]
-    t"$sound $words".digest[Sha2[256]].serialize[Hex].keep(24)
+    Digests.of(Digests.of(audio), transcript, model, mfaSpec).keep(24)
 
   // The commands, as the arguments of each process, so that they can be read and tested.
   def createCommand(home: Home): List[Text] =
