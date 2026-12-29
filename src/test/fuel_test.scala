@@ -7427,3 +7427,27 @@ entry .Channel
         (sent(before, after), sent(after, last))
 
       . assert(_ == ((true, true), (true, true)))
+
+    // The compiler's thread is made for the work which asks for it and ends with it, so that a
+    // JVM which outlives the work (a daemon's, or the one of a tool which runs this suite) is
+    // left holding no compiler. This is the suite's last, so that a thread any other left
+    // behind is found here too. Soundness cannot list a JVM's threads, so the JDK is asked.
+    suite(m"Compiler threads"):
+      def compilers(): Int =
+        val threads: scala.Array[Thread | Null] = Thread.getAllStackTraces.nn.keySet.nn.toArray(
+            new scala.Array[Thread | Null](0)).nn
+
+        threads.count { thread => thread.nn.getName == "fuel-compiler" && thread.nn.isAlive }
+
+      // The thread ends once what it was handed is done, which is a moment after its session.
+      def settled(tries: Int): Boolean =
+        compilers() == 0 || tries > 0 && { Thread.sleep(50); settled(tries - 1) }
+
+      test(m"a compiler's thread lasts as long as its session, and none outlives the suite"):
+        val during: Int = Checking.session(classpath, Nil): (checker: Checker) =>
+          checker.check(t"val n: Int = 1\n", Preamble.Mode.Typecheck, Unset)
+          compilers()
+
+        (during, settled(200))
+
+      . assert(_ == (1, true))
