@@ -44,8 +44,10 @@ import pyrocosm.decodables.boolean
 // dependencies the project's sources, and the embedded code, are compiled against — the
 // directories of documents, of the project's own sources (whose API is documented) and of the
 // TEL overlays which document it, the Jiku store which holds those of them that are in its
-// tree, and the imports a document's references resolve through. Relative entries resolve
-// against the root, as flame's do.
+// tree, and the imports a document's references resolve through. A relative path resolves by
+// where it was written, as every Pyrocosm tool's does: against the root if a configuration
+// file names it, and against the invocation's directory if a flag, a property or a variable
+// does (`Tool.Project`).
 object Workspace:
   // A configuration's store and its sections, as the schema has them: what `store` and
   // `section` say, each member a keyword which may be written as a child or, in this order,
@@ -292,23 +294,26 @@ object Workspace:
     def attributed(block: pyrocosm.Block, tongue: Text): pyrocosm.Block =
       depot.lay(block)(_.attributed(block, tongue))
 
-  def load(directory: Text)(using Cli, Interpreter, Configurator): Config =
+  def load(directory: Text)(using Cli, Interpreter, Configurator, Environment): Config =
     // The project the directory is in, as `Tool` finds it: its root is what every path in the
-    // configuration resolves against.
+    // configuration's file resolves against, and `directory` what a path given on the command
+    // line does.
     val project: Tool.Project = Fuel.project(directory)
     val root: Text = project.root.encode
 
-    def entries(setting: Optional[Text]): List[Text] = project.entries(setting).map(_.encode)
+    // A list-valued setting: the first of its sources to say anything gives the whole list,
+    // so a flag replaces what the configuration lists; a file has a line for each entry, and
+    // the command line separates them with `:`. Its paths resolve by where it was written.
+    def entries(setting: Setting of Text): List[Text] =
+      Fuel.paths(setting, project).map(_.encode)
 
-    val options: List[Text] =
-      ui.ScalacOption().lay(Nil: List[Text]): (text: Text) => text.cut(t":").filter(_ != t"")
+    def listed(setting: Setting of Text): List[Text] =
+      Fuel.list(setting).lay(Nil: List[Text])(_.value)
 
-    val fixtures: Optional[Text] = ui.Fixtures().let(project.resolve(_).encode)
-
-    val imports: List[Text] =
-      ui.Imports().lay(Nil: List[Text]): (text: Text) => text.cut(t":").filter(_ != t"")
-
-    val output: Optional[Text] = ui.Output().let(project.resolve(_).encode)
+    val options: List[Text] = listed(ui.ScalacOption)
+    val fixtures: Optional[Text] = Fuel.path(ui.Fixtures, project).let(_.encode)
+    val imports: List[Text] = listed(ui.Imports)
+    val output: Optional[Text] = Fuel.path(ui.Output, project).let(_.encode)
 
     // A `sync` line names a target whole — `sync github owner/repo` — which a `Setting`, reading
     // a field's first atom alone, cannot; so it is read from the configuration as `Tool` reads
@@ -443,7 +448,7 @@ object Workspace:
     // The sections: each `section` of the configuration under its name. A directory given
     // another way — the `--document` flag, a variable — has nowhere to say more, and is the
     // section named after it, read in place of the configuration's.
-    val stated: List[Text] = entries(ui.Document())
+    val stated: List[Text] = entries(ui.Document)
 
     val configured: Boolean =
       stated == project.atoms(t"document").map(project.resolve(_).encode)
@@ -469,24 +474,24 @@ object Workspace:
     val sectionFiles: List[(Text, Text)] = groups.bind: (group: Group) =>
       group.file.lay(List[(Text, Text)]()) { (file: Text) => List((group.directory, file)) }
 
-    val overlays: List[Text] = (entries(ui.Overlay()) + groups.bind(_.overlays)).distinct
+    val overlays: List[Text] = (entries(ui.Overlay) + groups.bind(_.overlays)).distinct
 
     Config
       ( root,
-        entries(ui.Classpath()),
+        entries(ui.Classpath),
         sections.map(_(1)),
         options,
         ui.Session().or(false),
         fixtures,
-        entries(ui.Source()),
+        entries(ui.Source),
         overlays,
         imports,
         output,
-        (entries(ui.Glossary()) + groups.bind(_.glossaries)).distinct,
+        (entries(ui.Glossary) + groups.bind(_.glossaries)).distinct,
         ui.CheckLinks().or(false),
         sync,
         badSync,
-        entries(ui.Schema()),
+        entries(ui.Schema),
         badSections,
         languages,
         sections,

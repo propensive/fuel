@@ -91,13 +91,16 @@ object ui:
   val Github = Subcommand("github", "a GitHub repository, as owner/repo")
 
   // Each is read from the cascade every Pyrocosm tool shares: the flag, the `fuel.*` property,
-  // the `FUEL_*` variable, the repository's `.pyrocosm/fuel/config.tel` and the user's. A
-  // repeated keyword's atoms arrive joined by `:`.
+  // the `FUEL_*` variable, the repository's `.pyrocosm/fuel/config.tel` and the user's. One
+  // which is a list has an entry for each line of a file which has its keyword, or its
+  // entries separated by `:` on the command line, and the first source to say anything gives
+  // the whole of it. A relative path is resolved against the project's root where a file
+  // names it, and against the directory the command is run in otherwise.
   val Classpath =
     Setting[Text](t"classpath", t"the jars and directories embedded code is compiled against")
 
   val Document =
-    Setting[Text](t"document", t"a directory of Markdown documents, relative to the project root")
+    Setting[Text](t"document", t"a directory of Markdown documents, read as a section")
 
   val ScalacOption =
     Setting[Text](t"scalacOption", t"a compiler option for the fragments, as `-deprecation`")
@@ -365,9 +368,8 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val strays: List[Text] = rest.strays(valued)
       val operand: Optional[Text] = rest.operands(valued).words.head
 
-      val browser: Optional[Text] = ui.RecordBrowser() match
-        case text: Text => absolute(directory, text)
-        case _          => Unset
+      val browser: Optional[Text] =
+        Fuel.path(ui.RecordBrowser, Fuel.project(directory)).let(_.encode)
 
       if !config.invalid.nil then ambient(misconfigured(config)) else execute:
         given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)

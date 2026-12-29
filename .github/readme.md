@@ -978,8 +978,17 @@ alongside `.git`) and holds one subdirectory per tool; fuel finds the file from 
 directory or any ancestor. A user's own defaults go in `~/.config/fuel/config.tel`.
 
 The schema is fuel's set of settings: each setting's name is a TEL keyword, a keyword's atom is
-its value, a bare keyword means `true`, and a repeated keyword's atoms join with `:`. Relative
-paths resolve against the project root.
+its value, a bare keyword means `true`, and a keyword which is repeated is a list, with an
+entry for each of its lines. Each is an option of the commands which read the configuration
+too (`--classpath`, `--output`), a `fuel.*` system property and a `FUEL_*` variable; a list
+given so has its entries separated by `:`, and replaces the list the configuration has, where
+the project's file in turn replaces the user's.
+
+A relative path is resolved by where it is written, as in every Pyrocosm tool: against the
+project root if a configuration file names it, the project's or the user's, and against the
+directory the command is run in if an option, a property or a variable does. So `fuel compile
+--output dist` in `doc/` writes `doc/dist`, and `output dist` in the configuration writes
+`dist` in the project root, wherever the command is run.
 
 ```
 tel 1.0
