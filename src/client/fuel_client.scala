@@ -310,10 +310,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       // and not replaced by a port nobody chose.
       val port: Tool.Ported = Fuel.port(ui.PresentPort)
 
-      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
-        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
-        given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
-
+      if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
         val said: Optional[Text] = ui.Said.value.let(absolute(directory, _))
         val language: Optional[Text] = ui.Spoken.value
@@ -384,10 +381,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val browser: Optional[Text] =
         Fuel.path(ui.RecordBrowser, Fuel.project(directory)).let(_.encode)
 
-      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
-        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
-        given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
-
+      if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
         val said: Optional[Text] = ui.Said.value.let(absolute(directory, _))
         val language: Optional[Text] = ui.Spoken.value
@@ -498,16 +492,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       // A `--language` with nothing after it names no language.
       val wanting: Boolean = rest.words.reverse.head.lay(false)(_ == t"--language")
 
-      // An execution of its own, and not `ambient`'s, since a flag's value is read only
-      // where the execution's `Effectful` is, which `ambient` does not pass on to its body.
-      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
-        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
-        given Console = caps.unsafe.unsafeAssumePure(summon[Console])
-        given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
-
-        given WorkingDirectory =
-          caps.unsafe.unsafeAssumePure(summon[Invocation].workingDirectory)
-
+      if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         type Outcome =
           Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type |
             Tool.UsageError.type
