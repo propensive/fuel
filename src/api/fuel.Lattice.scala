@@ -136,10 +136,9 @@ object Lattice:
     case Api.Shape.Param(_, upper)  => upper.lay(any)(head(_).or(any))
     case Api.Shape.Other            => Unset
 
-  // Soundness has no binary search (soundness#2501), so a sorted row is searched by the JDK's:
-  // the index of the value in the row, or a negative number where it is not there.
-  private[fuel] def search(row: Array[Int], value: Int): Int =
-    java.util.Arrays.binarySearch(Array.unsafeJvm(row), value)
+  // A row of ids in their order, which is searched for one of them in as many steps as the
+  // row's length has bits: where it is in the row, if it is there.
+  type Row = Sorting[Int, Int]
 
   def build(api: Api): Lattice =
     val entities: List[Api.Entity] = api.entities.values
@@ -189,7 +188,8 @@ object Lattice:
       . order(_(0))
 
     val rows: List[List[(Int, Int)]] = List.range(0, size).map(row)
-    val supers: Array[Array[Int]] = rows.map(_.map(_(0)).to[Array]).to[Array]
+    val supers: Array[Row] =
+      rows.map { (row: List[(Int, Int)]) => Sorting(row.map(_(0))) }.to[Array]
     val distances: Array[Array[Int]] = rows.map(_.map(_(1)).to[Array]).to[Array]
 
     val parents: Map[Int, List[Int]] =
@@ -215,7 +215,8 @@ object Lattice:
     val anyValId: Int = id(anyVal)
 
     val value: List[Boolean] = List.range(0, size).map: index =>
-      primitive.has(keys.readUnchecked(index)) || search(supers.readUnchecked(index), anyValId) >= 0
+      primitive.has(keys.readUnchecked(index))
+      || supers.readUnchecked(index).locate(anyValId).present
 
     def array(rows: List[List[Int]]): Array[Array[Int]] = rows.map(_.to[Array]).to[Array]
 
@@ -234,7 +235,7 @@ object Lattice:
 final class Lattice private
   ( ids:          Map[Text, Int],
     keys:         Array[Text],
-    supers:       Array[Array[Int]],
+    supers:       Array[Lattice.Row],
     distances:    Array[Array[Int]],
     subs:         Array[Array[Int]],
     directSupers: Array[Array[Int]],
@@ -279,7 +280,7 @@ final class Lattice private
       (sub == nullId && isReferable(sup)) ||
       (isRefTop(sup) && isReferable(sub)) ||
       (isValTop(sup) && isValue(sub)) ||
-      Lattice.search(supers.readUnchecked(sub), sup) >= 0
+      supers.readUnchecked(sub).locate(sup).present
 
   // How far a type is beneath another: 0 for itself, the base's place in its linearisation
   // (nearest first, from 1) for a base, beyond every base for a universal type, and -1 where it
@@ -287,12 +288,10 @@ final class Lattice private
   def distance(sub: Int, sup: Int): Int =
     if sub == sup then 0
     else
-      val row: Array[Int] = supers.readUnchecked(sub)
-      val found: Int = Lattice.search(row, sup)
+      val row: Lattice.Row = supers.readUnchecked(sub)
 
-      if found >= 0 then distances.readUnchecked(sub).readUnchecked(found)
-      else if isSubtype(sub, sup) then row.length + 1
-      else -1
+      row.locate(sup).lay(if isSubtype(sub, sup) then row.elements.size + 1 else -1):
+        (found: Ordinal) => distances.readUnchecked(sub).readUnchecked(found.n0)
 
   private def all: List[Int] = List.range(0, size)
 
@@ -341,7 +340,7 @@ final class Lattice private
     else if id == nullId then every { i => isReferable(i) || isTop(i) || i == nullId }
     else
       action(id)
-      row(supers.readUnchecked(id), action)
+      supers.readUnchecked(id).elements.each(action(_))
 
       if !isValTop(id) then
         if isValue(id) then action(anyValId) else
@@ -369,4 +368,4 @@ final class Lattice private
         else if isValue(id) then List(anyValId, anyId, matchableId)
         else List(anyRefId, objectId, anyId, matchableId)
 
-      (id :: supers.readUnchecked(id).to[List]) + tops
+      (id :: supers.readUnchecked(id).elements.to[List]) + tops

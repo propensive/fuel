@@ -32,12 +32,10 @@
                                                                                                   */
 package fuel
 
-import java.io as ji
-
 import soundness.*
 
 import dysasymptotics.linearSize
-import pyrocosm.{Block, Diversions}
+import pyrocosm.{Block, CompilerSession}
 import yossarian.*
 
 // Runs a fragment's object, as Flame runs a line: on a thread of its own, with what it writes
@@ -55,34 +53,27 @@ object Runner:
 
   case class Outcome(text: Text, error: Optional[Throwable])
 
-  // Soundness has no means to capture the standard streams, Java's and Scala's `Console`,
-  // interleaved into one text (soundness#2503), to start a thread with a stack of a given size,
-  // or to keep whatever a fragment throws — an `Error` as well as an `Exception` — as a value;
-  // so this is done with the JDK's own, here alone.
+  // The body is run on a thread of its own, with a generous stack, so that the fragment is
+  // neither on the compiler's thread nor bound by it; what it writes to the standard streams,
+  // Java's and Scala's, errors among the output in the order written, is captured on that
+  // thread, which is the one a diversion is of; and whatever it throws — an `Error` as well
+  // as an `Exception` — is kept as a value, beside what it had written by then.
   def run(body: => Unit): Outcome =
-    val sink: ji.ByteArrayOutputStream = ji.ByteArrayOutputStream()
-    val stream: ji.PrintStream = ji.PrintStream(sink, true, "UTF-8")
-
-    @scala.caps.unsafe.untrackedCaptures
-    @volatile
-    var failure: Optional[Throwable] = Unset
-
-    val runnable: Runnable = scala.caps.unsafe.unsafeAssumePure: () =>
+    def thrown(): Optional[Throwable] =
       try
-        Diversions.threaded(stream, stream):
-          scala.Console.withOut(stream):
-            scala.Console.withErr(stream)(body)
+        body
+        Unset
       catch
-        case error: ExceptionInInitializerError => failure = Optional(error.getCause).or(error)
-        case error: Throwable                   => failure = error
+        case error: ExceptionInInitializerError => Optional(error.getCause).or(error)
+        case error: Throwable                   => error
 
-    // Its own thread, with a generous stack, so that the fragment is neither on the compiler's
-    // thread nor bound by it; `Diversions` routes by thread, so this is the thread to route.
-    val thread: Thread = Thread(null, runnable, "fuel-run", 64L*1024*1024)
-    thread.start()
-    thread.join()
-    stream.flush()
-    Outcome(sink.toString("UTF-8").nn.tt, failure)
+    val lane: Lane = Lane(t"fuel-run", 64.mib)
+
+    val captured: Stdio.Capture[Optional[Throwable]] =
+      try CompilerSession.exclusive(lane)(Stdio.capture(Err.divert(Out)(thrown())))
+      finally lane.close()
+
+    Outcome(captured.out, captured.result)
 
   // The captured text as a terminal shows it: its sequences interpreted (a colour set, a
   // carriage return, a cursor moved), each line's cells in runs of one style, and a colour the

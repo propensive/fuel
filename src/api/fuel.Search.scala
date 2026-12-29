@@ -93,36 +93,62 @@ object Search:
 
   def build(api: Api): Search = new Search(api, api.lattice)
 
-  // The entries a criterion admits, by their indices. Soundness has no growable bit set
-  // (soundness#2499), so they are marked in the JDK's, which this alone touches.
-  private final class Marks():
-    private val bits: java.util.BitSet = java.util.BitSet()
+  // The entries a criterion admits, by their indices: a set of bits, which never changes, so
+  // that two criteria are met, or one and not another, a word of bits at a time.
+  private final class Marks(val bits: Bitset):
+    def marked(index: Int): Boolean = bits.has(index.z)
+    def count: Int = bits.size
 
-    def mark(index: Int): Unit = bits.set(index)
-    def marked(index: Int): Boolean = bits.get(index)
-    def fill(size: Int): Unit = bits.set(0, size)
-    def span(from: Int, until: Int): Unit = bits.set(from, until)
-    def narrow(other: Marks): Unit = bits.and(other.bits)
-    def widen(other: Marks): Unit = bits.or(other.bits)
-    def drop(other: Marks): Unit = bits.andNot(other.bits)
-    def count: Int = bits.cardinality
+    // These marks with another's; those which another has; and those which it has not.
+    def also(other: Marks): Marks = Marks(bits + other.bits)
+    def among(other: Marks): Marks = Marks(bits.intersect(other.bits))
+    def besides(other: Marks): Marks = Marks(bits.except(other.bits))
 
-    // The first index marked at or after another, or -1.
-    def next(index: Int): Int = bits.nextSetBit(index)
+    // The indices marked, in order.
+    def indices: Iterator[Ordinal]^ = Bitset.traversable.traverse(bits)
+
+  private object Marks:
+    val none: Marks = Marks(Bitset.empty)
+
+    // Every index below a size.
+    def all(size: Int): Marks = Marking().tap(_.span(0, size)).marks()
+
+  // Marks as they are made: the indices and the runs of indices to be marked, kept as they are
+  // met, and set together when the marks are asked for, since a set of bits is filled in one
+  // block and is fixed thereafter. One is one thread's.
+  private final class Marking():
+    @scala.caps.unsafe.untrackedCaptures
+    private var singles: List[Int] = Nil
+
+    @scala.caps.unsafe.untrackedCaptures
+    private var runs: List[(Int, Int)] = Nil
+
+    def mark(index: Int): Unit = singles = index :: singles
+    def span(from: Int, until: Int): Unit = if from < until then runs = (from, until) :: runs
 
     // Every index a head is posted with, marked.
     def post(postings: Postings, head: Int): Unit =
       val until: Int = postings.until(head)
 
       def recur(at: Int): Unit = if at < until then
-        bits.set(postings.indices.readUnchecked(at))
+        mark(postings.indices.readUnchecked(at))
         recur(at + 1)
 
       recur(postings.from(head))
 
-    // These marks which another has, and which it has not, each a set of its own.
-    def among(other: Marks): Marks = Marks().tap(_.widen(this)).tap(_.narrow(other))
-    def besides(other: Marks): Marks = Marks().tap(_.widen(this)).tap(_.drop(other))
+    def marks(): Marks =
+      val singles: List[Int] = this.singles
+      val runs: List[(Int, Int)] = this.runs
+
+      val bits: Bitset = Bitset.build: bits =>
+        def run(at: Int, until: Int): Unit = if at < until then
+          bits.add(at.z)
+          run(at + 1, until)
+
+        singles.each { (index: Int) => bits.add(index.z) }
+        runs.each { (from: Int, until: Int) => run(from, until) }
+
+      Marks(bits)
 
   // The indices of the entries, in order, by a head they have: those of a head are the
   // `indices` from the head's place in `starts` to the next's.
@@ -281,7 +307,7 @@ final class Search private (api: Api, lattice: Lattice):
     Array.freeze(array)
 
   // Every entry of the entities at some places, marked.
-  private def spread(marks: Marks, ordinals: Array[Int]): Unit =
+  private def spread(marks: Marking, ordinals: Array[Int]): Unit =
     def recur(at: Int): Unit = if at < ordinals.length then
       val ordinal: Int = ordinals.readUnchecked(at)
       marks.span(firsts.readUnchecked(ordinal), firsts.readUnchecked(ordinal + 1))
@@ -355,14 +381,36 @@ final class Search private (api: Api, lattice: Lattice):
   // The entries of the project's own, those which declare a type, and those of each kind and
   // of each modifier: every criterion which is not a name or a type is one of these, or a few
   // of them together, so that none is asked of an entry at a time.
-  private val owned: Marks = Marks()
-  private val types: Marks = Marks()
-  private val kinds: java.util.HashMap[Api.Kind, Marks] = java.util.HashMap()
-  private val modified: java.util.HashMap[Text, Marks] = java.util.HashMap()
+  private val
+    ( owned:    Marks,
+      types:    Marks,
+      kinds:    java.util.HashMap[Api.Kind, Marks],
+      modified: java.util.HashMap[Text, Marks] ) =
 
-  private def marks[key](index: java.util.HashMap[key, Marks], key: key): Marks =
-    val found: Marks | Null = index.get(key)
-    if found == null then Marks().tap(index.put(key, _)) else found
+    val owned: Marking = Marking()
+    val types: Marking = Marking()
+    val kinds: java.util.HashMap[Api.Kind, Marking] = java.util.HashMap()
+    val modified: java.util.HashMap[Text, Marking] = java.util.HashMap()
+
+    def marking[key](index: java.util.HashMap[key, Marking], key: key): Marking =
+      val found: Marking | Null = index.get(key)
+      if found == null then Marking().tap(index.put(key, _)) else found
+
+    def settled[key](index: java.util.HashMap[key, Marking]): java.util.HashMap[key, Marks] =
+      val marks: java.util.HashMap[key, Marks] = java.util.HashMap()
+      index.forEach { (key, marking) => marks.put(key, marking.nn.marks()) }
+      marks
+
+    def recur(index: Int): Unit = if index < entries.length then
+      val entry: Entry = this.entry(index)
+      if entry.entity.own then owned.mark(index)
+      if entry.declaration.kind.isType then types.mark(index)
+      marking(kinds, entry.declaration.kind).mark(index)
+      entry.declaration.modifiers.each(marking(modified, _).mark(index))
+      recur(index + 1)
+
+    recur(0)
+    (owned.marks(), types.marks(), settled(kinds), settled(modified))
 
   private def marked[key](index: java.util.HashMap[key, Marks], key: key): Optional[Marks] =
     val found: Marks | Null = index.get(key)
@@ -392,22 +440,11 @@ final class Search private (api: Api, lattice: Lattice):
     spread(0)
     (texts(paths), ints(ordinals))
 
-  locally:
-    def recur(index: Int): Unit = if index < entries.length then
-      val entry: Entry = this.entry(index)
-      if entry.entity.own then owned.mark(index)
-      if entry.declaration.kind.isType then types.mark(index)
-      marks(kinds, entry.declaration.kind).mark(index)
-      entry.declaration.modifiers.each(marks(modified, _).mark(index))
-      recur(index + 1)
-
-    recur(0)
-
   // The entries of a package or an object, as a query writes it, and of all within it: those
   // of that path, and those of every path which goes on from it after a `.` — which are all
   // the paths before one which would go on after a `/`, the character after `.`.
   private def within(pkg: Text): Marks =
-    val marks: Marks = Marks()
+    val marks: Marking = Marking()
 
     def span(from: Int, until: Int): Unit = if from < until then
       val ordinal: Int = pathOrdinals.readUnchecked(from)
@@ -420,7 +457,7 @@ final class Search private (api: Api, lattice: Lattice):
     val first: Int = place(paths, pkg)
     span(first, alike(first))
     span(place(paths, t"$pkg."), place(paths, t"$pkg/"))
-    marks
+    marks.marks()
 
   // The places of the entities of each name, and of those with each keyword, which is in lower
   // case: a name is one whether or not an entity of it is searched, since a name which is a
@@ -517,10 +554,10 @@ final class Search private (api: Api, lattice: Lattice):
   // they have, and the rest measured against the least distance found so far.
   private def named(name: Query.Name): (Marks, Boolean) =
     if name.exact then
-      val marks: Marks = Marks()
+      val marks: Marking = Marking()
       ordinals(names, name.text).let(spread(marks, _))
       ordinals(keywords, name.text.lower).let(spread(marks, _))
-      (marks, true)
+      (marks.marks(), true)
     else
       val sought: String = name.text.upper.s
       val signature: Long = sign(sought)
@@ -558,10 +595,12 @@ final class Search private (api: Api, lattice: Lattice):
 
         lines(1)
 
-      val same: Marks = Marks()
-      val near: Marks = Marks()
-      val far: Marks = Marks()
-      def nearest(edits: Int): Marks = if edits == 0 then same else if edits == 1 then near else far
+      val same: Marking = Marking()
+      val near: Marking = Marking()
+      val far: Marking = Marking()
+
+      def nearest(edits: Int): Marking =
+        if edits == 0 then same else if edits == 1 then near else far
 
       def scan(at: Int, until: Int, best: Int): Int =
         if at >= until then best
@@ -580,7 +619,7 @@ final class Search private (api: Api, lattice: Lattice):
               scan(at + 1, until, edits)
 
       val best: Int = scan(from(sought.length - 2), from(sought.length + 3), 3)
-      (if best > 2 then Marks() else nearest(best), best == 0)
+      (if best > 2 then Marks.none else nearest(best).marks(), best == 0)
 
   // The last segment of a dotted name.
   private def leaf(key: Text): Text = key.cut(t".").last
@@ -723,15 +762,15 @@ final class Search private (api: Api, lattice: Lattice):
     // The entries each name admits, and which of them it names exactly.
     val byName: List[(Marks, Boolean)] = query.names.map(named(_))
 
-    val exact: Marks = Marks()
-    byName.each { (marks, isExact) => if isExact then exact.widen(marks) }
+    val exact: Marks = byName.fold(Marks.none): (exact: Marks, named: (Marks, Boolean)) =>
+      if named(1) then exact.also(named(0)) else exact
 
     def bare(shape: Api.Shape): Boolean = shape match
       case Api.Shape.Named(_, Nil) => true
       case _                       => false
 
     // The entries of a posting which a test admits, marked.
-    def sift(marks: Marks, postings: Postings, head: Int)(admits: Entry => Boolean): Unit =
+    def sift(marks: Marking, postings: Postings, head: Int)(admits: Entry => Boolean): Unit =
       val until: Int = postings.until(head)
 
       def recur(at: Int): Unit = if at < until then
@@ -746,7 +785,7 @@ final class Search private (api: Api, lattice: Lattice):
     // subtype's parents say, which is the same for everything posted under the subtype.
     val results: List[(Marks, List[(Int, Api.Shape)])] = query.results.map: typeQuery =>
       val resolved: List[(Int, Api.Shape)] = resolve(typeQuery)
-      val marks: Marks = Marks()
+      val marks: Marking = Marking()
 
       resolved.each: (head, shape) =>
         lattice.eachBeneath(head): sub =>
@@ -758,14 +797,14 @@ final class Search private (api: Api, lattice: Lattice):
                 case Api.Shape.Named(_, _) => true
                 case _                     => false
 
-      (marks, resolved)
+      (marks.marks(), resolved)
 
     // A parameter of a strict supertype matches by its head alone, which whatever is posted
     // under the supertype has; one of the type itself is compared with it, where it has
     // arguments.
     val parameters: List[(Marks, List[(Int, Api.Shape)])] = query.parameters.map: typeQuery =>
       val resolved: List[(Int, Api.Shape)] = resolve(typeQuery)
-      val marks: Marks = Marks()
+      val marks: Marking = Marking()
 
       resolved.each: (head, shape) =>
         lattice.eachAbove(head): sup =>
@@ -774,7 +813,7 @@ final class Search private (api: Api, lattice: Lattice):
             entry.paramHeads.zip(entry.params).exists: (param, shape0) =>
               param == sup && same(shape0, shape)
 
-      (marks, resolved)
+      (marks.marks(), resolved)
 
     val unknown: List[Text] =
       (query.results.zip(results) + query.parameters.zip(parameters)).bind:
@@ -784,22 +823,27 @@ final class Search private (api: Api, lattice: Lattice):
     val notices: List[Text] = query.warnings + unknown
 
     // The entries which satisfy every criterion, or every entry where there is none.
-    val candidates: Marks = Marks().tap(_.fill(entries.length))
     val criteria: List[Marks] = byName.map(_(0)) + results.map(_(0)) + parameters.map(_(0))
-    criteria.each(candidates.narrow(_))
 
-    if !query.kinds.nil then
-      val any: Marks = Marks()
-      query.kinds.foreach(marked(kinds, _).let(any.widen(_)))
-      candidates.narrow(any)
+    val met: Marks = criteria match
+      case first :: more => more.fold(first)(_.among(_))
+      case _             => Marks.all(entries.length)
 
-    query.form.let: wanted =>
-      if wanted == Query.Form.Type then candidates.narrow(types) else candidates.drop(types)
+    val kinded: Marks =
+      if query.kinds.nil then met else
+        val any: Marks = query.kinds.to[List].fold(Marks.none): (any: Marks, kind: Api.Kind) =>
+          marked(kinds, kind).lay(any)(any.also(_))
 
-    query.modifiers.foreach: modifier =>
-      candidates.narrow(marked(modified, modifier).or(Marks()))
+        met.among(any)
 
-    query.packages.each { pkg => candidates.narrow(within(pkg)) }
+    val formed: Marks = query.form.lay(kinded): wanted =>
+      if wanted == Query.Form.Type then kinded.among(types) else kinded.besides(types)
+
+    val qualified: Marks = query.modifiers.to[List].fold(formed): (marks: Marks, modifier: Text) =>
+      marks.among(marked(modified, modifier).or(Marks.none))
+
+    val candidates: Marks = query.packages.fold(qualified): (marks: Marks, pkg: Text) =>
+      marks.among(within(pkg))
 
     // Exactly-named hits first, then the project's own before its dependencies', then by key,
     // which is the order of the entries: each of the four is a set of its own, read in order
@@ -810,17 +854,15 @@ final class Search private (api: Api, lattice: Lattice):
     val ranked: List[Marks] =
       List(exacts.among(owned), exacts.besides(owned), others.among(owned), others.besides(owned))
 
-    def gather(marks: Marks, from: Int, room: Int, found: List[Hit]): (Int, List[Hit]) =
-      val index: Int = if room <= 0 then -1 else marks.next(from)
-
-      if index < 0 then (room, found)
-      else
-        val entry: Entry = this.entry(index)
-        val hit: Hit = Hit(entry.entity, entry.declaration, exact.marked(index))
-        gather(marks, index + 1, room - 1, hit :: found)
+    def gather(marks: Marks, room: Int, found: List[Hit]): (Int, List[Hit]) =
+      if room <= 0 then (room, found) else
+        marks.indices.keep(room).fold((room, found)): (state: (Int, List[Hit]), at: Ordinal) =>
+          val entry: Entry = this.entry(at.n0)
+          val hit: Hit = Hit(entry.entity, entry.declaration, exact.marked(at.n0))
+          (state(0) - 1, hit :: state(1))
 
     val (_, hits) =
       ranked.fold((limit.or(Int.MaxValue), List[Hit]())): (state, marks) =>
-        gather(marks, 0, state(0), state(1))
+        gather(marks, state(0), state(1))
 
     Outcome(hits.reverse, candidates.count, notices, terms)
