@@ -65,6 +65,7 @@ document
   field language String optional
   field editor-link String optional
   field no-upgrade-check Flag optional
+  field swarm Flag optional
   field swarm-port String optional
   field swarm-token String optional
   field connect String optional repeatable
