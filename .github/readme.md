@@ -40,7 +40,7 @@ A command which did what it was asked exits with status 0. A compile, or a docum
 which a problem was found exits with status 1, a command line fuel did not understand with
 status 2, a compile in a project with no section of documents with status 3, and a command
 whose configuration is not valid with status 17: these, and the statuses of `install`,
-`upgrade`, `serve` and `swarm`, are the same in every Pyrocosm tool. A failure of the daemon
+`upgrade`, `serve` and `hub`, are the same in every Pyrocosm tool. A failure of the daemon
 itself while it carries out a command (running out of memory, say) is reported on the standard
 error, with where it was thrown, and the command exits with status 18. A compile whose board
 was left (Escape or Ctrl+D) before it was done exits with status 130, as an interrupted
