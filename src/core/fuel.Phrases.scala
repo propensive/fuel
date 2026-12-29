@@ -42,29 +42,17 @@ import soundness.*
 // No `Locale` is in scope here, and none should be: `|` on a `Polyglot` picks one language at
 // once where it finds one.
 object Phrases:
-  import pyrocosm.Tongue.{en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko}
-
-  // The languages Fuel's interface is written in: those Pyrocosm's is, which are the languages
-  // Soundness's documentation is translated into.
-  type Spoken = en & fr & de & es & it & pt & pl & ru & zh & ja & tr & id & ko
-  type Phrase = Polyglot[Text, Spoken]
-
-  private val tongues: List[cosmopolite.Language { type Code >: Spoken }] =
-    List(en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko)
-
-  val spoken: List[Text] = tongues.map(_.code)
-
-  val english: Locale[Spoken] = Locale(en)
-
-  // The locale Fuel's words are read in, for a language the documents are in: its own, where
-  // Fuel has words for it, as `fr` for `fr-CA`; English otherwise.
-  def locale(tongue: Optional[Text]): Locale[Spoken] =
-    val code: Text = tongue.let(_.cut(t"-").head).let(_.lower).or(t"en")
-    Locale(tongues.seek(_.code == code).or(en))
+  // The languages Fuel's interface is written in are those Pyrocosm's is
+  // (`pyrocosm.Tongue.Chrome`), which are the languages Soundness's documentation is
+  // translated into: a phrase is one of Pyrocosm's (`Tongue.Phrase`), in every one of them,
+  // and the locale it is read in is the one Pyrocosm chooses for a reader
+  // (`Audience#locale`), or for a language the documents are in (`Tongue.locale`): its own,
+  // where there are words for it, as `fr` for `fr-CA`; English otherwise.
+  import pyrocosm.Tongue.{Chrome, Phrase, en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko}
 
   // The order of a language's dictionary, which its glossary is in: its own, where Soundness
   // knows it, and English's otherwise.
-  def collation(locale: Locale[Spoken]): Collation = locale.language.code match
+  def collation(locale: Locale[Chrome]): Collation = locale.language.code match
     case t"fr" => summon[fr is Collatable].collation
     case t"de" => summon[de is Collatable].collation
     case t"es" => summon[es is Collatable].collation

@@ -1020,7 +1020,8 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
         val scope: Scope = Scope.document(config.imports, Scope.standardOf(config.options))
 
         glossary.page
-          ( Resolver(apis.primary, scope, t"/glossary", apis), Phrases.locale(tongue) )
+          ( Resolver(apis.primary, scope, t"/glossary", apis),
+            pyrocosm.Tongue.locale(tongue.lay(Nil)(List(_))) )
 
     val glossaried: Readings =
       readings.to[List].map: (tongue: Text, reading: Server.Reading) =>
@@ -1225,7 +1226,7 @@ private def glossaries(config: Workspace.Config): (Glossary, List[Block], List[(
 
   val spoken: List[(Text, Glossary)] =
     config.tongues.map: (tongue: Text) =>
-      given Locale[Phrases.Spoken] = Phrases.locale(tongue)
+      given Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.locale(List(tongue))
       val theirs: Library = config.library(tongue)
 
       val each: List[Glossary] = read.map: (file: Text, text: Text, defined: Glossary) =>
