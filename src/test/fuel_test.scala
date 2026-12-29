@@ -6469,14 +6469,13 @@ entry .Channel
             fuel.Help.pagesFile(one).let(page(_, t"sample.Quiet"))
 
           val unserved: Optional[Text] = told(one)
-          val number: Long = fuel.Help.started(t"http://localhost:8090/fuel")
+          fuel.Help.started(t"http://localhost:8090/fuel")
           val served: Optional[Text] = told(one)
           fuel.Help.publish(two)
           val moved: (Optional[Text], Optional[Text]) = (told(one), told(two))
-          val again: Long = fuel.Help.started(t"http://localhost:8060")
-          fuel.Help.stopped(number)
+          fuel.Help.started(t"http://localhost:8060")
           val kept: Optional[Text] = told(two)
-          fuel.Help.stopped(again)
+          fuel.Help.stopped()
           (published, found, unserved, served, moved, kept, told(two))
         finally
           fuel.Help.stopped()

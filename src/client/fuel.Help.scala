@@ -35,7 +35,7 @@ package fuel
 import soundness.*
 
 import environments.javaBaseEnvironment
-import pyrocosm.{Digests, Filing, Shares, Tool}
+import pyrocosm.{Digests, Filing, Shares}
 
 // What Fuel knows of the API it last compiled, for another tool on this machine to show beside
 // a name — Flame's completions, say: each documented entity's address (`gossamer.Text#length`)
@@ -158,14 +158,11 @@ object Help:
   // Withdraws the announcement at `file`: a share which is not there is one nobody serves.
   def withdraw(file: Path on Linux): Unit = Filing.wipe(file)
 
-  // The address the site is served at, while it is, and which time of serving this is; the
-  // project compiled last, whose pages are the ones served; and the project announced, which
-  // is that one for as long as the site is served.
+  // The address the site is served at, while it is; the project compiled last, whose pages
+  // are the ones served; and the project announced, which is that one for as long as the
+  // site is served.
   @scala.caps.unsafe.untrackedCaptures
   private var serving: Optional[Text] = Unset
-
-  @scala.caps.unsafe.untrackedCaptures
-  private var session: Long = 0L
 
   @scala.caps.unsafe.untrackedCaptures
   private var project: Optional[Text] = Unset
@@ -187,24 +184,19 @@ object Help:
       current.let: (root: Text) =>
         if siteFile(root).lay(false)(announce(_, address)) then announced = root
 
-  // The site is served at `address` from now on. The number it answers with names this time of
-  // serving, for `stopped`.
-  def started(address: Text): Long = synchronized:
+  // The site is served at `address` from now on: what the front-end is told as a serving
+  // of it starts (`WebService`'s `started`).
+  def started(address: Text): Unit = synchronized:
     serving = address
-    session += 1L
     settle()
-    session
 
-  // The serving `started` numbered has stopped, unless it already had: the front-end is
-  // stopped from one thread and its serving ends on another, perhaps after it has been started
-  // again, and the announcement of a later serving is not the earlier one's to withdraw.
-  def stopped(number: Long): Unit = synchronized:
-    if serving.present && session == number then
-      serving = Unset
-      settle()
-
-  // Whatever serving is under way has stopped.
-  def stopped(): Unit = synchronized(stopped(session))
+  // The serving has stopped: what the front-end is told once for each serving, as it is
+  // stopped or as it ends by itself, and never by a serving which a later one has replaced
+  // (`WebService`'s `stopped`), so the announcement of a later serving is not an earlier
+  // one's to withdraw.
+  def stopped(): Unit = synchronized:
+    serving = Unset
+    settle()
 
   // The project at `root` has been compiled, and its pages are the ones served.
   def compiled(root: Text): Unit = synchronized:
@@ -217,23 +209,3 @@ object Help:
   def address(port: Int): Text =
     val said: Text = Fuel.address(port)
     if said.ends(t"/") then said.keep(said.length - 1) else said
-
-  // A web front-end which announces the site for as long as it is served, however it comes to
-  // be — a configuration's `serve` or the command — and however it ends: `stop` withdraws the
-  // announcement itself, since `fuel quit` ends the process without waiting for the serving
-  // to return.
-  def announcing(web: Tool.Web): Tool.Web = new Tool.Web:
-    override def keyword: Text = web.keyword
-    override def portKeyword: Text = web.portKeyword
-    def port: Int = web.port
-    def serve(port: Int)(using Monitor, Probate): Unit = serve(port, _ => Unset)
-
-    override def serve(port: Int, settings: Text => Optional[Text])(using Monitor, Probate)
-    :   Unit =
-
-      val number: Long = started(address(port))
-      try web.serve(port, settings) finally stopped(number)
-
-    def stop(): Unit =
-      stopped()
-      web.stop()
