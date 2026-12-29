@@ -256,11 +256,13 @@ caption  The *inner* planets
 
 ## Presentations
 
-`fuel present <file>` shows a presentation in a browser, at `http://localhost:8061/` (or the
-`present-port`), until Ctrl+C: the slides alone, filling the window, each a 16:9 canvas scaled to
-the screen. The arrow, page and space keys step through the slides, an animation's frames first;
-`f` toggles full screen. A presentation is a TEL document of `slide`s, each holding Markdown or
-a block of code ([`doc/slides.tel`](../doc/slides.tel) is an example):
+`fuel present <file>` shows a presentation in a browser, at `http://localhost:8061/` (or at the
+port `present-port` says in the configuration, or `--present-port` on the command line; a
+value which is not a port is refused, and nothing is served), until Ctrl+C: the slides alone,
+filling the window, each a 16:9 canvas scaled to the screen. The arrow, page and space keys
+step through the slides, an animation's frames first; `f` toggles full screen. A presentation
+is a TEL document of `slide`s, each holding Markdown or a block of code
+([`doc/slides.tel`](../doc/slides.tel) is an example):
 
 ```
 title  Effects, gently

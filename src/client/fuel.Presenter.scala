@@ -44,7 +44,9 @@ import textMetrics.uniformMetric
 // checked against the configured classpath, where there is one, or highlighted alone — in an
 // interface of one panel, served until stopped.
 object Presenter:
-  val port: Int = 8061
+  // The port a presentation is served on unless another is said: Fuel's own, of the ports
+  // the Pyrocosm tools take by default.
+  val port: Int = pyrocosm.Ports.fuelPresent
 
   // How often a step lands when a presentation plays itself, in seconds: a stand-in for the
   // timings a presentation will read from a file.

@@ -43,8 +43,10 @@ import probates.cancelProbate
 import pyrocosm.Boards.{show as showBoard}
 import pyrocosm.Tool
 import pyrocosm.standardRendering.given
+
 import pyrocosm.{ambient, operands, strays, words, Attend, Block, Board, CliBolts, Digests, Filing,
-  Notices, TerminalRenderer, Token, Tone}
+  Notices, Ports, TerminalRenderer, Token, Tone}
+
 import soundness.collationComparable
 import sortingAlgorithms.timsort
 import collations.codepointCollation
@@ -197,8 +199,13 @@ object ui:
       ( t"recordBrowser",
         t"the Chrome or Chromium `fuel record` records in, in place of the headless shell it fetches" )
 
-  val PresentPort =
-    Setting[Text](t"presentPort", t"the port `fuel present` serves on (8061 by default)")
+  // The port `fuel present` serves on, which is Fuel's in the table of the ports the Pyrocosm
+  // tools take by default (`Ports`) unless something says another.
+  val PresentPort: Tool.PortSetting =
+    Tool.port
+      ( t"presentPort",
+        Ports.fuelPresent,
+        t"the port `fuel present` serves on (${Ports.fuelPresent.show} by default)" )
 
   val Glossary =
     Setting[Text](t"glossary", t"a TEL file of `define`d terms, which a document names in brackets")
@@ -214,7 +221,7 @@ object ui:
   val settings: List[Flag | Setting] =
     List
       ( Classpath, Document, ScalacOption, Session, Fixtures, Source, Overlay, Schema, Imports,
-        Output, Glossary, CheckLinks, RecordBrowser, PresentPort )
+        Output, Glossary, CheckLinks, RecordBrowser, PresentPort.setting )
 
   // How each command is written, as its misuse says.
   object synopsis:
@@ -299,9 +306,9 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val operands: List[Text] = rest.operands(valued).words
       val autoplay0: Boolean = ui.Autoplay().present
 
-      val port: Int = ui.PresentPort() match
-        case text: Text => safely(text.as[Int]).or(Presenter.port)
-        case _          => Presenter.port
+      // What is written for the port, which is refused where it is not one (`misported`),
+      // and not replaced by a port nobody chose.
+      val port: Tool.Ported = Fuel.port(ui.PresentPort)
 
       if !config.invalid.nil then ambient(misconfigured(config)) else execute:
         given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
@@ -314,15 +321,15 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         // `--align` plays the presentation to the recording's times, so it implies `--autoplay`.
         val autoplay: Boolean = autoplay0 || align.present
 
-        operands match
-          case List(operand) if strays.nil =>
+        type Outcome =
+          Exit | Tool.UsageError.type | Tool.Misconfigured.type | NoDocument.type |
+            Misaligned.type | Unaligned.type | Incoherent.type
+
+        (operands, port.number) match
+          case (List(operand), number: Int) if strays.nil =>
             val prepared =
               Presenter.prepare
                 ( config, absolute(directory, operand), width, autoplay, align, said, language )
-
-            type Outcome =
-              Exit | Tool.UsageError.type | NoDocument.type | Misaligned.type | Unaligned.type |
-                Incoherent.type
 
             prepared match
               case Presenter.Problem.Unreadable => NoDocument
@@ -334,15 +341,21 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
                 val styles: Optional[Text] = Presenter.styles(absolute(directory, operand))
                 val scripts: Optional[Text] = Presenter.scripts(absolute(directory, operand))
                 val media: List[(Text, Text)] = Presenter.media(absolute(directory, operand))
-                val frontend: pyrocosm.WebFrontend = Presenter.frontend(port, styles, scripts, media)
+
+                val frontend: pyrocosm.WebFrontend =
+                  Presenter.frontend(number, styles, scripts, media)
+
                 async(frontend.run(Presenter.interface(title, deck))((_: pyrocosm.Event) => ()))
-                val url: Text = t"http://localhost:${port.show}/"
+                val url: Text = t"http://localhost:${number.show}/"
                 Out.println(t"fuel: presenting $title at $url (Ctrl+C to stop)")
 
                 Attend.interrupt()
                 frontend.stop()
                 Out.println(t"fuel: the presentation has stopped")
                 Exit.Ok: Exit
+
+          case (List(_), _) if strays.nil =>
+            Fuel.misported(port): Outcome
 
           case _ =>
             Fuel.misuse(ui.synopsis.present, strays)
@@ -672,9 +685,7 @@ private def compile(config: Workspace.Config, force: Boolean)
 
   if config.documents.nil then
     // What is wrong with the sections the configuration has, if that is why there is none.
-    config.badSections.each: (reason: Text, code: fulminate.Bolt) =>
-      Fuel.complain(code, reason)
-
+    config.badSections.each: (reason: Text, code: fulminate.Bolt) => Fuel.complain(code, reason)
     Fuel.complain(Workspace.bolt(11), t"no section of documents is configured")
 
     Err.println
