@@ -32,14 +32,12 @@
                                                                                                   */
 package fuel
 
-import java.util.concurrent as juc
-
 import dotty.tools.dotc.core.Contexts
 
 import soundness.*
 
 import ambience.systems.javaBaseSystem
-import pyrocosm.{Digests, Filing}
+import pyrocosm.{CompilerSession, Digests, Filing}
 import strategies.throwUnsafely
 
 object Checker:
@@ -91,39 +89,52 @@ trait Checker:
 // options; every fragment of every document is typechecked in it.
 object Checking:
   // Every use of the compiler — tokenizing, which uses its scanner, as much as a session —
-  // runs on this one thread: dotc pins a context base to the thread of its first run, and a
-  // run from another thread overflows (`RecursionOverflow`, with no frames to say so). The
-  // daemon serves each invocation on a connection thread of its own, so without this the
-  // first compile after a highlight would fail. Soundness has no thread of its own to which
-  // work is handed and awaited, as an executor's is, so this, and `exclusive`, are the JDK's.
-  private val executor: juc.ExecutorService =
-    juc.Executors.newSingleThreadExecutor: (runnable: Runnable | Null) =>
-      val thread = Thread(null, runnable, "fuel-compiler", 0L)
-      thread.setDaemon(true)
-      thread
-
-    . nn
+  // runs on one thread: dotc pins a context base to the thread of its first run, and a run
+  // from another thread overflows (`RecursionOverflow`, with no frames to say so). The daemon
+  // serves each invocation on a connection thread of its own, so without this the first
+  // compile after a highlight would fail. The thread is a lane of Pyrocosm's compiler
+  // sessions, named `fuel-compiler`, which every session opened while it lasts shares.
+  //
+  // It lasts as long as it has work and no longer: it is made for the first to ask for it,
+  // kept while any other asks, and closed when the last of them is done, so that a daemon, or
+  // a suite run inside another's JVM, is left with no thread of Fuel's holding a compiler and
+  // every class it loaded. `users` counts those who have asked and are not yet done.
+  private val mutex: Mutex = Mutex()
 
   @scala.caps.unsafe.untrackedCaptures
-  @volatile
-  private var compilerThread: Optional[Thread] = Unset
+  private var lane: Optional[Lane] = Unset
+
+  @scala.caps.unsafe.untrackedCaptures
+  private var users: Int = 0
+
+  private def enter(): Lane = mutex:
+    users += 1
+
+    lane.or:
+      val made: Lane = CompilerSession.lane(t"fuel-compiler")
+      lane = made
+      made
+
+  private def leave(): Unit = mutex:
+    users -= 1
+
+    if users == 0 then
+      lane.let(_.close())
+      lane = Unset
+
+  // Runs `body` on the compiler's thread, which it is given, and waits for it; directly when
+  // already there.
+  private def within[result](body: Lane => result): result =
+    val lane: Lane = enter()
+    try CompilerSession.exclusive(lane)(body(lane)) finally leave()
 
   // Runs `body` on the compiler thread and waits for it, or directly when already there.
-  def exclusive[result](body: => result): result =
-    if compilerThread == Thread.currentThread then body else
-      val callable: juc.Callable[result] = scala.caps.unsafe.unsafeAssumePure: () =>
-        compilerThread = Thread.currentThread.nn
-        body
+  def exclusive[result](body: => result): result = within { _ => body }
 
-      try executor.submit(callable).nn.get.nn
-      catch case error: juc.ExecutionException => throw error.getCause.nn
-
-  // How many runs a compiler is given before a fresh one takes its place. dotc numbers its runs
-  // in sixteen bits of a `Period` and does not stop at the last, 65535: the run after it is
-  // numbered from nothing again, and every symbol the session loaded before it then fails
-  // the compiler's check that it was not made in a later run than this one ("denotation …
-  // invalid in run"). A corpus read in a dozen languages has more runs than that.
-  val runs: Int = 60000
+  // How many runs a compiler is given before a fresh one takes its place: Pyrocosm's limit,
+  // which is below the last run dotc can number. A corpus read in a dozen languages has more
+  // runs than that.
+  val runs: Int = CompilerSession.runs
 
   def session[result](classpath: List[Text], options: List[Text])(body: Checker => result)
   :   result =
@@ -145,25 +156,7 @@ object Checking:
     ( body: Checker => result )
   :   result =
 
-    exclusive(open(classpath, options, limit)(body))
-
-  // One warm compiler, as anthology's session is: a base context whose symbol table lasts from
-  // run to run. What it compiled is in its symbol table alone, and is lost with it.
-  private trait Warm:
-    def check(code: Text, mode: Preamble.Mode, context: Optional[harlequin.Scala.Context]): SourceCode
-
-    // The units compiled, each under its name: whether they compiled, what was emitted, by
-    // the path of each classfile, and the compiler's notices.
-    def compile(sources: Map[Text, Text]): (Boolean, Map[Text, Data], List[Compiler.Notice])
-
-    def context: Optional[Contexts.Context]
-
-    // The number of the compiler's next run, which is spent in the asking.
-    def spent: Int
-
-    // Whether anthology has replaced the compiler since this was made, as it does when a
-    // compile crashes: the units entered before are then not in its symbol table.
-    def stale: Boolean
+    within { (lane: Lane) => open(lane, classpath, options, limit)(body) }
 
   // A unit entered under a name: its text, the key of that text and of the units it names,
   // and those units' names.
@@ -278,11 +271,10 @@ object Checking:
   // And it gives each compiler `limit` runs: at the limit a fresh compiler takes its place,
   // into which a project's own sources are built again, and each unit is entered as a later
   // compile needs it.
-  private def open[result](classpath: LocalClasspath, options: List[Text], limit: Int)
+  private def open[result]
+    ( lane: Lane, classpath: LocalClasspath, options: List[Text], limit: Int )
     ( body: Checker => result )
   :   result =
-
-    given (Compiler.Event is Loggable) = Loggable.silent[Compiler.Event]
 
     // The compiler in anthology's own classloader, and not a copy in one of its own: only a
     // session of that compiler has a front end, and fuel types and highlights in the front end.
@@ -300,17 +292,28 @@ object Checking:
     val scalac: Scalac[3.9, Toolchain.Universe.Classfile] =
       Scalac[3.9](isolated.map { (option: Text) => Scalac.Option[3.9](option) })
 
-    // A warm compiler. anthology lends its session to a block, and holds nothing which is
-    // released when the block ends — the session is memory alone — so this one is vouched
-    // pure, and outlives the block which made it.
-    def warm(): Warm = scalac.on(classpath).session:
-      val frontend: Scalac.Session.Frontend = compilation.frontend
+    // A warm compiler: a session of Pyrocosm's on the compiler's thread, which is given
+    // `limit` runs, and says it is no longer `alive` when they are spent or a compile has
+    // crashed. The units entered into one are then not in the symbol table of the next.
+    def warm(): CompilerSession = CompilerSession.sharing(lane, scalac, classpath, limit)
 
-      // Highlighting in the same session, to a depth — as far as the typer, or every phase
-      // before bytecode generation, which is where capture checking reports — from the
-      // frontend the session gives of itself, as harlequin's own session highlighting is
-      // built, in a context which has the unit's language features turned on.
-      def highlighting(depth0: harlequin.Highlight.Depth, context0: Contexts.Context)
+    // A unit highlighted in a session, to a depth — as far as the typer, or every phase
+    // before bytecode generation, which is where capture checking reports — from the front
+    // end the session gives of itself, as harlequin's own session highlighting is built, in a
+    // context which has the unit's language features turned on. What the highlighting throws
+    // is thrown here, as it was when the session was Fuel's own; a session which has ended,
+    // or whose compiler dies of an `Error` in the highlighting, gives the unit's tokens alone.
+    def inspect
+      ( session: CompilerSession,
+        code:    Text,
+        mode:    Preamble.Mode,
+        context: Optional[harlequin.Scala.Context] )
+    :   SourceCode =
+
+      def highlighting
+        ( frontend: Scalac.Session.Frontend,
+          depth0:   harlequin.Highlight.Depth,
+          context0: Contexts.Context )
       :   harlequin.Highlight =
 
         new harlequin.Highlight:
@@ -323,52 +326,45 @@ object Checking:
               def compiler(): dotty.tools.dotc.Compiler = frontend.compiler
               override def context(): Optional[Contexts.Context] = context0
 
-      scala.caps.unsafe.unsafeAssumePure:
-        new Warm:
-          def check(code: Text, mode: Preamble.Mode, context: Optional[harlequin.Scala.Context])
-          :   SourceCode =
+      def highlit(frontend: Scalac.Session.Frontend): SourceCode =
+        // Typed highlighting which fails on its own account — a tree the typer left
+        // untyped, which harlequin visits (`UnAssignedTypeException`) — falls back to the
+        // compiler's own word: the fragment typechecked as far as the typer, its errors
+        // reported as any fragment's are, and its tokens highlighted without types.
+        def typed(highlight: => SourceCode, within: Scalac.Session.Frontend): SourceCode =
+          caught(highlight) match
+            case source: SourceCode => source
+            case _                  => stopped(within, code, context, t"typer")
 
-            // Typed highlighting which fails on its own account — a tree the typer left
-            // untyped, which harlequin visits (`UnAssignedTypeException`) — falls back to the
-            // compiler's own word: the fragment typechecked as far as the typer, its errors
-            // reported as any fragment's are, and its tokens highlighted without types.
-            def typed(highlight: => SourceCode, within: Scalac.Session.Frontend): SourceCode =
-              caught(highlight) match
-                case source: SourceCode => source
-                case _                  => stopped(within, code, context, t"typer")
+        val featured: Contexts.Context = featuring(frontend.context, code)
+        val within: Scalac.Session.Frontend = frontend.copy(context = featured)
 
-            val featured: Contexts.Context = featuring(frontend.context, code)
-            val within: Scalac.Session.Frontend = frontend.copy(context = featured)
+        // A unit under any language feature is taken only as far as the typer here: the
+        // checker compiles it as a source of its own for what the later phases say, which
+        // the compiler does not say of such a unit when harlequin highlights it.
+        val depth: harlequin.Highlight.Depth =
+          if mode == Preamble.Mode.Compile && !deferred(code, mode, context)
+          then harlequin.Highlight.Depth.Compiled
+          else harlequin.Highlight.Depth.Typechecked
 
-            // A unit under any language feature is taken only as far as the typer here: the
-            // checker compiles it as a source of its own for what the later phases say, which
-            // the compiler does not say of such a unit when harlequin highlights it.
-            val depth: harlequin.Highlight.Depth =
-              if mode == Preamble.Mode.Compile && !deferred(code, mode, context)
-              then harlequin.Highlight.Depth.Compiled
-              else harlequin.Highlight.Depth.Typechecked
+        mode match
+          case Preamble.Mode.Parse =>
+            stopped(within, code, context, t"parser")
 
-            mode match
-              case Preamble.Mode.Parse =>
-                stopped(within, code, context, t"parser")
+          case _ =>
+            val highlight: harlequin.Highlight = highlighting(frontend, depth, featured)
+            typed(harlequin.Scala.highlight(code, context)(using highlight), within)
 
-              case _ =>
-                val highlight: harlequin.Highlight = highlighting(depth, featured)
-                typed(harlequin.Scala.highlight(code, context)(using highlight), within)
+      val probed: Optional[SourceCode | Exception] =
+        session.probe: (frontend: Scalac.Session.Frontend) =>
+          try highlit(frontend) catch case error: Exception => error
 
-          def compile(sources: Map[Text, Text])
-          :   (Boolean, Map[Text, Data], List[Compiler.Notice]) =
+      import scala.unsafeExceptions.canThrowAny
 
-            val process = compilation.compile(sources)
-
-            val classes: Map[Text, Data] =
-              process.classfiles.to[List].map { (path, data) => (path.encode, data) }.to[Map]
-
-            (process.errors == 0, classes, process.notices)
-
-          def context: Optional[Contexts.Context] = frontend.context
-          def spent: Int = frontend.compiler.nextRunId
-          def stale: Boolean = compilation.frontend.compiler ne frontend.compiler
+      probed match
+        case source: SourceCode => source
+        case error: Exception   => throw error
+        case _                  => harlequin.Scala.highlight(code, context)
 
     // What the units entered compiled to, by the path of each classfile, and the loader which
     // runs a fragment over it: parent-first over the session's classpath, on which nothing the
@@ -389,10 +385,10 @@ object Checking:
     // once a unit without the feature has read the same symbols, as it does in any corpus.
     // The second is made when a unit first needs it.
     @scala.caps.unsafe.untrackedCaptures
-    var current: Warm = warm()
+    var current: CompilerSession = warm()
 
     @scala.caps.unsafe.untrackedCaptures
-    var capturing: Optional[Warm] = Unset
+    var capturing: Optional[CompilerSession] = Unset
 
     // The unit last entered under each name; the key of the unit the compiler holds under
     // each, which is nothing once a check has compiled another of the name over it; what the
@@ -424,7 +420,7 @@ object Checking:
       Digests.of((code :: names.map { (name: Text) => units.at(name).let(_.key).or(t"") })*)
 
     // The compiler for units with capture checking on, or for the rest, and what it holds.
-    def compiler(captured: Boolean): Warm =
+    def compiler(captured: Boolean): CompilerSession =
       if captured then capturing.or(current) else current
 
     def holding(captured: Boolean): Map[Text, Text] = if captured then heldCapturing else held
@@ -434,20 +430,21 @@ object Checking:
       else held = held + Map(name -> key)
 
     // A compiler with runs to spare: a fresh one, with the project's sources built into it,
-    // when this one's are spent, or anthology replaced it beneath us, or there is none yet.
+    // when this one's are spent, or a compile of it crashed, or there is none yet. The one it
+    // takes the place of is retired.
     def room(captured: Boolean): Unit =
-      def fresh(): Warm =
-        val made: Warm = warm()
+      def fresh(): CompilerSession =
+        val made: CompilerSession = warm()
         built.reverse.each { (sources: Map[Text, Text]) => made.compile(sources) }
         made
 
       if captured then
-        val spent: Boolean = capturing.lay(true) { warm => warm.stale || warm.spent >= limit }
-
-        if spent then
+        if capturing.lay(true)(!_.alive) then
+          capturing.let(_.retire())
           capturing = fresh()
           heldCapturing = Map()
-      else if current.stale || current.spent >= limit then
+      else if !current.alive then
+        current.retire()
         current = fresh()
         held = Map()
 
@@ -461,7 +458,7 @@ object Checking:
           entry.names.each(restore(captured)(_))
           asked += 1
           val unit: Map[Text, Text] = Map(t"$name.scala" -> entry.unit)
-          val (succeeded, _, _) = compiler(captured).compile(unit)
+          val succeeded: Boolean = compiler(captured).compile(unit).succeeded
           hold(captured, name, if succeeded then entry.key else t"")
 
     // A unit compiled through every phase as a source of its own name, once: what the
@@ -476,10 +473,10 @@ object Checking:
         room(captured)
         names.each(restore(captured)(_))
         asked += 1
-        val (succeeded, classes, _) = compiler(captured).compile(Map(name -> unit))
-        enters = enters + Map(key -> (succeeded, classes))
-        hold(captured, own, if succeeded then key else t"")
-        (succeeded, classes)
+        val compiled: CompilerSession.Compiled = compiler(captured).compile(Map(name -> unit))
+        enters = enters + Map(key -> (compiled.succeeded, compiled.classes))
+        hold(captured, own, if compiled.succeeded then key else t"")
+        (compiled.succeeded, compiled.classes)
 
     // The checker captures the session, which `body` never outlives: it is vouched pure so
     // that `body` may take a plain `Checker`.
@@ -501,7 +498,7 @@ object Checking:
             asked += 1
             // The compile defines the object the unit declares, over any the compiler held.
             if own != t"" then hold(captured, own, t"")
-            val checked: SourceCode = compiler(captured).check(code, mode, context)
+            val checked: SourceCode = inspect(compiler(captured), code, mode, context)
 
             // What a phase after the typer rejects in a unit under a language feature, capture
             // checking among them, is what a compile of the unit reports, where the typer found
@@ -520,7 +517,7 @@ object Checking:
                 val renamed: Text = renaming(code, own, scratch)
                 asked += 1
                 val unit: Map[Text, Text] = Map(t"$scratch.scala" -> renamed)
-                val (_, _, notices) = compiler(captured).compile(unit)
+                val notices: List[Compiler.Notice] = compiler(captured).compile(unit).notices
 
                 val error: harlequin.Diagnostic.Importance = harlequin.Diagnostic.Importance.Error
 
@@ -551,20 +548,24 @@ object Checking:
           room(false)
           asked += 1
           built = sources :: built
-          val (_, classes, notices) = current.compile(sources)
+          val compiled: CompilerSession.Compiled = current.compile(sources)
           capturing.let(_.compile(sources))
 
-          classes.each: (path, data) =>
+          compiled.classes.each: (path, data) =>
             Filing.replace(t"$output/$path".as[Path on Linux], data)
             ()
 
-          notices
+          compiled.notices
 
-        def context: Optional[Contexts.Context] = current.context
+        // The context is good on the compiler's thread alone, which is where it is asked for.
+        def context: Optional[Contexts.Context] = current.probe(_.context)
         def compiles: Boolean = true
         def compilations: Int = asked
 
-    body(checker)
+    // The compilers are retired with the session, each letting go of all it loaded.
+    try body(checker) finally
+      current.retire()
+      capturing.let(_.retire())
 
   // Soundness has no classloader which defines classes from bytes held in memory, so this one
   // is the JDK's: beneath `parent`, it finds a class by the path of its classfile in `classes`.
