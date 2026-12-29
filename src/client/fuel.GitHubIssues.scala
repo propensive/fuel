@@ -96,7 +96,7 @@ object GitHubIssues:
         case error: Url.Error        => Outcome.Failed(t"the issues URL is not valid")
 
       . protect:
-          def fetch(url: HttpUrl, etag: Optional[Text]): Http.Response = (token, etag) match
+          def fetch(url: HttpUrl, etag: Optional[Text]): Http.Response^ = (token, etag) match
             case (token: Text, etag: Text) =>
               url.fetch(accept = jsonMedia, authorization = Auth.Bearer(token), ifNoneMatch = etag)
 
@@ -113,7 +113,7 @@ object GitHubIssues:
           // The first page carries the ETag, and may be answered that nothing changed; the
           // pages follow until one is empty.
           def pages(page: Int, etag: Optional[Text]): Outcome =
-            val response: Http.Response = fetch(url(page), if page == 1 then state.etag else Unset)
+            val response: Http.Response^ = fetch(url(page), if page == 1 then state.etag else Unset)
 
             if response.status == Http.Status.NotModified then Outcome.Unchanged
             else
