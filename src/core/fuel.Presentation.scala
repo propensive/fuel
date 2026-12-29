@@ -36,7 +36,6 @@ import soundness.*
 
 import codepages.utf8Codepage
 import dysasymptotics.{linearAccess, linearSize}
-import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Tone}
 
 // A presentation: a TEL document of `slide`s, each holding Markdown or a block of code, shown in
@@ -93,10 +92,9 @@ object Presentation:
     Classloader.threadContext.resource(schemaResource).let(_.utf8).or:
       panic(m"the resource $schemaResource is missing")
 
-  // The schema, read from its document and held to the rules every schema is.
-  lazy val schema: stratiform.Tels =
-    import strategies.throwUnsafely
-    stratiform.Tels.Validation.validate(schemaSource.read[Tel].as[stratiform.Tels])
+  // The schema, read from its document and held to the rules every schema is, as Pyrocosm
+  // reads one.
+  lazy val schema: stratiform.Tels = pyrocosm.Tels.schema(schemaResource)
 
   enum Part:
     case Prose(markdown: Text)
@@ -137,19 +135,6 @@ object Presentation:
       val within: Text = frame.lay(t"") { (frame: Int) => t", frame ${frame.show}" }
       t"slide ${slide.show} (line ${line.show})$within"
 
-  // The faults the schema finds, as they are accrued: each TEL error, with the path of what it
-  // concerns and where that is.
-  private case class Faults(latest: List[(Tel.Error, Text, Span)] = Nil)
-  extends Error(m"the presentation has ${latest.size} faults"):
-    // Kept latest first, as each is added to the front; `items` has them as they were found.
-    def items: List[(Tel.Error, Text, Span)] = latest.reverse
-    def +(error: Tel.Error, pointer: Text, span: Span): Faults =
-      Faults((error, pointer, span) :: latest)
-
-  // A path's keywords, without the indices of repeated fields.
-  private def keywords(pointer: Text): List[Text] =
-    pointer.cut(t"/").filter { segment => segment != t"" && safely(segment.as[Int]).absent }
-
   // The code of a presentation's problem, `↯/f.25.6.<variant>`: a fault the schema finds, which
   // carries the TEL error's own code (1); a slide's code with nothing in it (2); an empty
   // slide (3); an id which two states have, or a state which has two (4); a cue which names no
@@ -163,9 +148,10 @@ object Presentation:
     FuelBolts(FuelBolts.core, FuelBolts.presentation, variant)
 
   // What a fault the schema finds means in a presentation.
-  private def explain(error: Tel.Error, pointer: Text): Text =
+  private def explain(fault: pyrocosm.Tels.Fault): Text =
     import Tel.Error.Reason
-    val path: List[Text] = keywords(pointer)
+    val error: Tel.Error = fault.error
+    val path: List[Text] = Compounds.keywords(fault)
     val last: Text = path.reverse.head.or(t"")
     val parent: Text = path.reverse.skip(1).head.or(t"")
 
@@ -202,28 +188,8 @@ object Presentation:
   // The diagnostics the schema raises against a presentation's TEL, each at its place in the
   // file: a fault without a place of its own (a missing member) at its parent's.
   private def checked(path: Text, tel: Tel): List[Block] =
-    def at(pointer: List[Text]): Optional[Int] =
-      if pointer.nil then Unset
-      else tel.locateKey(Telp(pointer)).lay(at(pointer.reverse.skip(1).reverse))(_.line)
-
-    val faults: Faults =
-      validate[Tel.Focus](Faults()):
-        case error: Tel.Error =>
-          val pointer: Text = prior.let(_.pointer.encode).or(t"/")
-          accrual + (error, pointer, prior.lay(Span.empty)(_.span))
-
-      . protect(Tel.Type.assign(tel, schema))
-
-    faults.items.map: (error, pointer, span) =>
-      val message: Text = explain(error, pointer)
-
-      val line: Optional[Int] =
-        if span.exists then span.startLine.lay(1)(_.n1)
-        else at(pointer.cut(t"/").filter(_ != t"").reverse.skip(1).reverse)
-
-      val location: Block.Location = Block.Location(path, line.or(1))
-      val code: fulminate.Bolt = bolt(1).carrying(error.bolt)
-      Block.Diagnostic(Tone.Warning, location, List(Block.paragraph(message)), code = code)
+    pyrocosm.Tels.diagnostics(path, tel, pyrocosm.Tels.faults(tel, schema), Tone.Warning)
+      ( explain(_), (fault: pyrocosm.Tels.Fault) => bolt(1).carrying(fault.error.bolt) )
 
   // A presentation read from its text, with a diagnostic for each fault the schema finds and
   // each part not understood; or the diagnostic which says the text is not TEL.

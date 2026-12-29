@@ -36,21 +36,32 @@ fuel --version     # the version alone
 fuel quit          # stop the daemon, and any server it runs
 ```
 
-A failure of the daemon itself while it carries out a command (running out of memory, say) is
-reported on the standard error, where it was thrown, and the command exits with status 6, apart
-from a compile's own failures (status 4), from a tracker whose issues could not be fetched
-(status 7), from a presentation whose transcript and alignment do not correspond (status 8),
-from an aligner that could not be installed or run (status 9), from a presentation whose
-transcript does not cue its states, each once and in order (status 10), from a presentation
-which could not be recorded (status 11), and from a command line it did not understand
-(status 2).
+A command which did what it was asked exits with status 0. A compile, or a document shown, in
+which a problem was found exits with status 1, a command line fuel did not understand with
+status 2, a compile in a project with no section of documents with status 3, and a command
+whose configuration is not valid with status 17: these, and the statuses of `install`,
+`upgrade`, `serve` and `swarm`, are the same in every Pyrocosm tool. A failure of the daemon
+itself while it carries out a command (running out of memory, say) is reported on the standard
+error, with where it was thrown, and the command exits with status 18. Fuel's own are from 32:
+
+| Status | Meaning |
+|---|---|
+| `32` | the document could not be read |
+| `33` | a presentation's transcript and its alignment do not correspond |
+| `34` | the aligner could not be installed or run on the recording |
+| `35` | the transcript does not cue the presentation's states, each once and in order |
+| `36` | the presentation could not be recorded |
+| `37` | the issues of an attached tracker could not be fetched |
 
 Every error, diagnostic and failure fuel reports is named by a bolt code, the scheme of all of
 Propensive's projects: `↯/f.25` to `↯/f.28` are fuel's (its core, API, client and launcher), as
-`FuelBolts` declares, and `↯/f.27.5.7 usage: fuel show <file>` is printed after its code's
-label. A code which carries another names the error reported on account of it: a glossary's
-fault the TEL schema finds, `↯/f.25.4.1/s.…`, carries the TEL error's own code. The record of
-what every code means is `bolt.tel` in
+`FuelBolts` declares, and a failure is printed after its code's label, on the standard error,
+as `fuel: ↯/f.25.1 doc/a.md could not be read`. A command line fuel did not understand has the
+code it has in every Pyrocosm tool, as `fuel: ↯/f.14.1 usage: fuel show <file>`: an operand
+missing or one too many, or an option the command does not take, which is named. A code which
+carries another names the error reported on account of it: a glossary's fault the TEL schema
+finds, `↯/f.25.4.1/s.…`, carries the TEL error's own code. The record of what every code means
+is `bolt.tel` in
 [propensive/pyrocosm](https://github.com/propensive/pyrocosm).
 
 `fuel compile` reads every `*.md` in each configured section's directory, parses it as
@@ -128,11 +139,16 @@ filesystem, in the one language its section says, if it says one.
 The name is the first part of the address of each of the section's documents,
 `/doc/guide/intro.md`, whatever its directories are called and whichever language is read. It
 is one segment of an address, so it holds no `/` or `#`, and no two sections share one. A
-`section` which is not what the schema allows — not a name and a directory — is a failure,
-and so are an `original` and a `translation`, which said a section's languages before a store
-did, and a `document` line, which a section once was. A directory given by `--document` or in
-the environment has nowhere to say more, and is the section named by its last segment, read
-in place of the configuration's.
+directory given by `--document` or in the environment has nowhere to say more, and is the
+section named by its last segment, read in place of the configuration's.
+
+The whole configuration is held to its schema, every setting of it. A setting the schema does
+not have — one which is misspelt, say — a setting given more values than it takes, a `section`
+which is not a name and a directory, an `original` or a `translation`, which said a section's
+languages before a store did, and a `document` line, which a section once was, are each a
+fault: it is reported at its line of the file, on the standard error, and `compile`, `show`,
+`present`, `record` and `sync` do nothing and exit with status 17 until it is put right. A
+`machine` and a `credential` are Pyrocosm's, and are not held to Fuel's schema.
 
 What a reader is told of a section is not in the configuration but among its documents, in
 the section's file, its `metadata`, so that it is translated as everything else there is. It
@@ -147,7 +163,7 @@ no file.
 
 When a `classpath` is configured, every Scala fence is also *compiled*, in one warm compiler
 session on that classpath with the configured `scalac-option`s, so a fragment that does not
-typecheck fails the compile (exit status 4). A macro the fragments call is run against that
+typecheck fails the compile (exit status 1). A macro the fragments call is run against that
 classpath, never fuel's own copy of a library it uses (Proscala's `-Zisolated-macros`). Every problem — a fragment that does not typecheck,
 a preamble that is not TEL, a file that cannot be read — is a Pyrocosm diagnostic: `fuel
 compile` prints it as the terminal renders one (`path:line:col: error` and its bolt code, the
@@ -240,11 +256,13 @@ caption  The *inner* planets
 
 ## Presentations
 
-`fuel present <file>` shows a presentation in a browser, at `http://localhost:8061/` (or the
-`present-port`), until Ctrl+C: the slides alone, filling the window, each a 16:9 canvas scaled to
-the screen. The arrow, page and space keys step through the slides, an animation's frames first;
-`f` toggles full screen. A presentation is a TEL document of `slide`s, each holding Markdown or
-a block of code ([`doc/slides.tel`](../doc/slides.tel) is an example):
+`fuel present <file>` shows a presentation in a browser, at `http://localhost:8061/` (or at the
+port `present-port` says in the configuration, or `--present-port` on the command line; a
+value which is not a port is refused, and nothing is served), until Ctrl+C: the slides alone,
+filling the window, each a 16:9 canvas scaled to the screen. The arrow, page and space keys
+step through the slides, an animation's frames first; `f` toggles full screen. A presentation
+is a TEL document of `slide`s, each holding Markdown or a block of code
+([`doc/slides.tel`](../doc/slides.tel) is an example):
 
 ```
 title  Effects, gently
@@ -307,7 +325,7 @@ must be given, every state after the first must have an id, and the transcript a
 alignment must correspond: a word the aligner did not know (`<unk>`) stands for any one word,
 but if more than one word in ten is in the one and not the other, the presentation is not
 shown, and the differences are printed as a word diff (`-word` for a word of the transcript not
-spoken, `+word` for one spoken that the transcript lacks), with status 8; fewer differences are
+spoken, `+word` for one spoken that the transcript lacks), with status 33; fewer differences are
 shown the same way, and the presentation goes ahead. `--align` implies `--autoplay`.
 
 A recording is taken to be in English. `--language` says otherwise, as `fuel present <file>
@@ -317,7 +335,7 @@ downloaded the first time it is aligned. It takes a language's code, whose regio
 at — `bg`, `cs`, `de`, `en`, `es`, `fr`, `ha`, `hr`, `pl`, `pt`, `ru`, `sv`, `sw`, `tr` or `uk`,
 the languages written with spaces between their words which MFA has both for — or the name of
 one of MFA's models, for one of its others (`--language english_us_arpa`); a language there is
-no model for fails with status 9. An alignment already made is in whatever language it was made
+no model for fails with status 34. An alignment already made is in whatever language it was made
 in, and `--language` says nothing of it.
 
 MFA is published only as conda-forge packages, so fuel installs it itself the first time a
@@ -332,7 +350,7 @@ presentation is aligned again only when one of them changes; MFA itself takes te
 start and align. If fuel cannot install MFA — there is no micromamba for the platform, or a
 download fails — it says so and prints the three commands to do it by hand (`brew install
 micromamba`, `micromamba create -p ~/.cache/fuel/mfa/env -c conda-forge
-"montreal-forced-aligner>=3.4,<4"`, `mfa model download …`), and exits with status 9. Record in
+"montreal-forced-aligner>=3.4,<4"`, `mfa model download …`), and exits with status 34. Record in
 one take, as WAV or FLAC for choice (MFA's own sox and ffmpeg convert the other formats); a
 whole talk is aligned as one utterance, which MFA manages but is its weakest case, so if it
 finds no alignment fuel tries once more with wider beams.
@@ -500,7 +518,7 @@ macOS or Linux, so that the same browser draws every recording. The `recordBrows
 names another Chrome or Chromium to use instead. The frames are encoded by the ffmpeg of the
 aligner's environment, which is installed there if it has none. A presentation which cannot be
 recorded — the browser or the encoder cannot be installed or fails, or the recording's length
-cannot be read — says why, after its code (`↯/f.27.9`), and exits with status 11.
+cannot be read — says why, after its code (`↯/f.27.9`), and exits with status 36.
 
 ### The transcript
 
@@ -542,7 +560,7 @@ read as any document, its cues' words as any others.
 
 A transcript given must cohere with the presentation, and one which does not is a failure: the
 presentation is not shown, each fault is reported at its line in the file it is in, and the
-command exits with status 10. Every state with an id must be cued, once, and the cues must
+command exits with status 35. Every state with an id must be cued, once, and the cues must
 come in the order the states are shown; a cue must name a state, and be in what is said; and
 no two states may have one id. A state without an id needs no cue — it is stepped to by hand,
 or by the regular schedule — but a presentation timed by `--align` needs an id on every state
@@ -939,10 +957,12 @@ Names resolve as references in prose do, through the configured `imports`, an ex
 to its target; one that resolves to nothing, or to more than one entity, is reported by `fuel
 sync` and by `fuel compile`, and attaches to nothing. On an affected entity's page, the issues
 which remain open are listed after the title by number, each a link to the issue, and at the
-foot with their titles. The attachment, and the issues fetched, are kept in the project's cache,
-so a daemon started afresh shows them from its first `fuel compile`; `fuel sync` alone fetches
-every attached tracker's again, and deleting the tracker's file beneath the cache's `sync`
-directory detaches it.
+foot with their titles. The attachment, and the issues fetched, are kept in the project's
+state, `$XDG_STATE_HOME/fuel/<project>/sync` (`~/.local/state/fuel/…`), so a daemon started
+afresh shows them from its first `fuel compile`; `fuel sync` alone fetches every attached
+tracker's again, and deleting the tracker's file beneath that `sync` directory detaches it.
+What an earlier Fuel kept in the project's cache is read from there once, where the state has
+none. Nothing Fuel keeps for a project is in its repository.
 
 While the dashboard is served, the daemon polls every ten minutes, asking GitHub only for what
 changed since the latest change it saw, with the ETag of its last answer: a poll which finds
@@ -960,8 +980,17 @@ alongside `.git`) and holds one subdirectory per tool; fuel finds the file from 
 directory or any ancestor. A user's own defaults go in `~/.config/fuel/config.tel`.
 
 The schema is fuel's set of settings: each setting's name is a TEL keyword, a keyword's atom is
-its value, a bare keyword means `true`, and a repeated keyword's atoms join with `:`. Relative
-paths resolve against the project root.
+its value, a bare keyword means `true`, and a keyword which is repeated is a list, with an
+entry for each of its lines. Each is an option of the commands which read the configuration
+too (`--classpath`, `--output`), a `fuel.*` system property and a `FUEL_*` variable; a list
+given so has its entries separated by `:`, and replaces the list the configuration has, where
+the project's file in turn replaces the user's.
+
+A relative path is resolved by where it is written, as in every Pyrocosm tool: against the
+project root if a configuration file names it, the project's or the user's, and against the
+directory the command is run in if an option, a property or a variable does. So `fuel compile
+--output dist` in `doc/` writes `doc/dist`, and `output dist` in the configuration writes
+`dist` in the project root, wherever the command is run.
 
 ```
 tel 1.0

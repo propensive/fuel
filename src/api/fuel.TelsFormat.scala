@@ -35,8 +35,6 @@ package fuel
 import soundness.{Language as _, Query as _, *}
 
 import codepages.utf8Codepage
-import dysasymptotics.linearSize
-import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Language, Token}
 import stratiform.Tels
 
@@ -171,13 +169,6 @@ object TelsFormat extends Format:
         val detail: Optional[Text] = if whole then Unset else text
         Api.Entry(info = sentence, detail = detail, file = path, line = line)
 
-  // The faults the schema of schemas finds, as they are accrued, each with its place.
-  private case class Faults(latest: List[(Tel.Error, Span)] = Nil)
-  extends Error(m"the schema has ${latest.size} faults"):
-    // Kept latest first, as each is added to the front; `items` has them as they were found.
-    def items: List[(Tel.Error, Span)] = latest.reverse
-    def +(error: Tel.Error, span: Span): Faults = Faults((error, span) :: latest)
-
   // A schema read from its file: its API, or what is wrong with it.
   def read(path: Text, text: Text): (Optional[Api], List[Block]) =
     import parsing.trackPositions
@@ -190,15 +181,13 @@ object TelsFormat extends Format:
     . protect:
         val tel: Tel = text.read[Tel]
 
-        val faults: Faults =
-          validate[Tel.Focus](Faults()):
-            case error: Tel.Error => accrual + (error, prior.lay(Span.empty)(_.span))
+        // What the schema of schemas finds, each fault with its place.
+        val faults: List[pyrocosm.Tels.Fault] = pyrocosm.Tels.faults(tel, Tels.Axiom.tels)
 
-          . protect(Tel.Type.assign(tel, Tels.Axiom.tels))
-
-        if !faults.items.nil then
-          val problems: List[Block] = faults.items.map: (error, span) =>
-            Block.Diagnostic.of(error, path, text, if span.exists then span else Unset)
+        if !faults.nil then
+          val problems: List[Block] = faults.map: (fault: pyrocosm.Tels.Fault) =>
+            val span: Optional[Span] = if fault.span.exists then fault.span else Unset
+            Block.Diagnostic.of(fault.error, path, text, span)
 
           val none: Optional[Api] = Unset
           (none, problems)

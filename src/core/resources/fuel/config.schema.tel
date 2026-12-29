@@ -3,7 +3,9 @@ tel 1.0
 name fuel
 
 # The format of Fuel's configuration, `.pyrocosm/fuel/config.tel`: `Workspace.schema` reads
-# this file, and holds the `store` and each `section` of a configuration to it. A member which
+# this file, and holds a configuration to it, every setting of it: Fuel's own, and those every
+# Pyrocosm tool reads from its configuration, which follow them in the `document`. A `machine`
+# and a `credential` are Pyrocosm's to read, and are not held to this schema. A member which
 # may be written as an atom on its keyword's line, or as a child beneath it, is listed before
 # those which may not, since atoms are assigned to members in order: `section guide doc` is a
 # section whose `name` is `guide` and whose `path` is `doc`.
@@ -57,5 +59,16 @@ document
   field output String optional
   field sync Sync optional repeatable
   field present-port String optional
+  field record-browser String optional
   field serve Flag optional
   field port String optional
+  field language String optional
+  field editor-link String optional
+  field no-upgrade-check Flag optional
+  field swarm Flag optional
+  field swarm-port String optional
+  field swarm-token String optional
+  field connect String optional repeatable
+  field connect-port String optional
+  field invite-expiry String optional
+  field log-level String optional

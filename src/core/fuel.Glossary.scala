@@ -36,7 +36,6 @@ import soundness.*
 
 import codepages.utf8Codepage
 import dysasymptotics.linearSize
-import errorDiagnostics.emptyDiagnostics
 import pyrocosm.{Block, Inline, Tone}
 import soundness.collationComparable
 import soundness.sortingAlgorithms.timsort
@@ -101,15 +100,8 @@ object Glossary:
 
   val schemaResource: Text = t"fuel/glossary.schema.tel"
 
-  // The schema's document: read through the thread-context classloader, since under Burdock
-  // the system one sees only the launcher's own jar.
-  def schemaSource: Text =
-    Classloader.threadContext.resource(schemaResource).let(_.utf8).or:
-      panic(m"the resource $schemaResource is missing")
-
-  lazy val schema: stratiform.Tels =
-    import strategies.throwUnsafely
-    stratiform.Tels.Validation.validate(schemaSource.read[Tel].as[stratiform.Tels])
+  // The schema, a resource of the jar, read as Pyrocosm reads one.
+  lazy val schema: stratiform.Tels = pyrocosm.Tels.schema(schemaResource)
 
   // A value of a glossary, after two spaces where it has one, so that it is one value, as the
   // schema reads it.
@@ -119,13 +111,6 @@ object Glossary:
   def compound(keyword: Text, value: Text): Tel.Compound =
     Tel.Compound(keyword, Array(atom(value)), Unset, Array.empty)
 
-  private case class Faults(latest: List[(Tel.Error, Text, Span)] = Nil)
-  extends Error(m"the glossary has ${latest.size} faults"):
-    // Kept latest first, as each is added to the front; `items` has them as they were found.
-    def items: List[(Tel.Error, Text, Span)] = latest.reverse
-    def +(error: Tel.Error, pointer: Text, span: Span): Faults =
-      Faults((error, pointer, span) :: latest)
-
   // The code of a glossary's problem, `↯/f.25.4.<variant>`: a fault the schema finds, which
   // carries the TEL error's own code (1); a `term` where only a translation has one (2); a name
   // which cannot be a term (3), or which is defined already (4); a name of one character (5);
@@ -134,9 +119,10 @@ object Glossary:
     FuelBolts(FuelBolts.core, FuelBolts.glossary, variant)
 
   // What a fault the schema finds means in a glossary.
-  private def explain(error: Tel.Error, pointer: Text): Text =
+  private def explain(fault: pyrocosm.Tels.Fault): Text =
     import Tel.Error.Reason
-    val last: Text = pointer.cut(t"/").filter(_ != t"").reverse.head.or(t"")
+    val error: Tel.Error = fault.error
+    val last: Text = Compounds.keywords(fault).reverse.head.or(t"")
 
     error.reason match
       case Reason.UnknownKeyword =>
@@ -160,19 +146,9 @@ object Glossary:
     import parsing.trackPositions
 
     safely(text.read[Tel]).lay(Nil): (tel: Tel) =>
-      val faults: Faults =
-        validate[Tel.Focus](Faults()):
-          case error: Tel.Error =>
-            val pointer: Text = prior.let(_.pointer.encode).or(t"/")
-            accrual + (error, pointer, prior.lay(Span.empty)(_.span))
-
-        . protect(Tel.Type.assign(tel, schema))
-
-      val schemed: List[Block] = faults.items.map: (error, pointer, span) =>
-        val line: Int = if span.exists then span.startLine.lay(1)(_.n1) else 1
-        val location: Block.Location = Block.Location(path, line.max(1))
-        val message: List[Block] = List(Block.paragraph(explain(error, pointer)))
-        Block.Diagnostic(Tone.Failure, location, message, code = bolt(1).carrying(error.bolt))
+      val schemed: List[Block] =
+        pyrocosm.Tels.diagnostics(path, tel, pyrocosm.Tels.faults(tel, schema))
+          ( explain(_), (fault: pyrocosm.Tels.Fault) => bolt(1).carrying(fault.error.bolt) )
 
       val named: List[Block] =
         if translation then Nil else entries(text).filter(_(2).present).map: (name, line, term) =>

@@ -35,9 +35,7 @@ package fuel
 import soundness.*
 
 import codepages.utf8Codepage
-import dysasymptotics.linearSize
-import errorDiagnostics.emptyDiagnostics
-import pyrocosm.{Block, Tone}
+import pyrocosm.Block
 
 // A section's file: a TEL file in the section's directory, named beneath the `section` of
 // the configuration as its `metadata`, which says what a reader is told of the section — so
@@ -57,22 +55,8 @@ object SectionFile:
 
   val schemaResource: Text = t"fuel/section.schema.tel"
 
-  // The schema's document: read through the thread-context classloader, since under Burdock
-  // the system one sees only the launcher's own jar.
-  def schemaSource: Text =
-    Classloader.threadContext.resource(schemaResource).let(_.utf8).or:
-      panic(m"the resource $schemaResource is missing")
-
-  lazy val schema: stratiform.Tels =
-    import strategies.throwUnsafely
-    stratiform.Tels.Validation.validate(schemaSource.read[Tel].as[stratiform.Tels])
-
-  private case class Faults(latest: List[(Tel.Error, Text, Span)] = Nil)
-  extends Error(m"the section's file has ${latest.size} faults"):
-    // Kept latest first, as each is added to the front; `items` has them as they were found.
-    def items: List[(Tel.Error, Text, Span)] = latest.reverse
-    def +(error: Tel.Error, pointer: Text, span: Span): Faults =
-      Faults((error, pointer, span) :: latest)
+  // The schema, a resource of the jar, read as Pyrocosm reads one.
+  lazy val schema: stratiform.Tels = pyrocosm.Tels.schema(schemaResource)
 
   // The code of a section's file's problem, `↯/f.25.7.<variant>`: a fault the schema finds,
   // which carries the TEL error's own code (1). The second and the third were of a
@@ -81,9 +65,10 @@ object SectionFile:
     FuelBolts(FuelBolts.core, FuelBolts.sectionFile, variant)
 
   // What a fault the schema finds means in a section's file.
-  private def explain(error: Tel.Error, pointer: Text): Text =
+  private def explain(fault: pyrocosm.Tels.Fault): Text =
     import Tel.Error.Reason
-    val last: Text = pointer.cut(t"/").filter(_ != t"").reverse.head.or(t"")
+    val error: Tel.Error = fault.error
+    val last: Text = Compounds.keywords(fault).reverse.head.or(t"")
 
     error.reason match
       case Reason.UnknownKeyword =>
@@ -100,19 +85,8 @@ object SectionFile:
 
   // The diagnostics the schema raises, each at its line of the file.
   private def checked(path: Text, tel: Tel): List[Block] =
-    val faults: Faults =
-      validate[Tel.Focus](Faults()):
-        case error: Tel.Error =>
-          val pointer: Text = prior.let(_.pointer.encode).or(t"/")
-          accrual + (error, pointer, prior.lay(Span.empty)(_.span))
-
-      . protect(Tel.Type.assign(tel, schema))
-
-    faults.items.map: (error, pointer, span) =>
-      val line: Int = if span.exists then span.startLine.lay(1)(_.n1) else 1
-      val location: Block.Location = Block.Location(path, line.max(1))
-      val message: List[Block] = List(Block.paragraph(explain(error, pointer)))
-      Block.Diagnostic(Tone.Failure, location, message, code = bolt(1).carrying(error.bolt))
+    pyrocosm.Tels.diagnostics(path, tel, pyrocosm.Tels.faults(tel, schema))
+      ( explain(_), (fault: pyrocosm.Tels.Fault) => bolt(1).carrying(fault.error.bolt) )
 
   // A run of prose as the file writes it: its text, the line (from 1) of its keyword, and
   // whether it is on the keyword's line rather than beneath it.

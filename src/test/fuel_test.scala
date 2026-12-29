@@ -5101,6 +5101,26 @@ entry .Doc   a document
 
       . assert(_ == (Sync.Target.Github(t"propensive", t"fuel"), Unset, Unset, t"github-propensive-fuel"))
 
+      test(m"what was attached where the states were once kept is attached where they now are"):
+        val home: Text = scratch(t"fuel-sync")
+        val state: Sync.State = Sync.State(t"github o/r", Unset, t"2026-11-08T09:00:00Z")
+        writeFile(t"$home/cache/sync/github-o-r.tel", Sync.State.encode(state))
+        writeFile(t"$home/repo/.fuel/sync/github-x-y.tel", Sync.State.encode(state))
+        val before: List[Sync.Target] = Sync.targets(Nil, t"$home/state/sync")
+
+        Sync.adopt
+          ( List(t"$home/none/sync", t"$home/cache/sync", t"$home/repo/.fuel/sync"),
+            t"$home/state/sync" )
+
+        val adopted: List[Sync.Target] = Sync.targets(Nil, t"$home/state/sync")
+
+        // A directory with a state of its own is left as it is.
+        writeFile(t"$home/cache/sync/github-p-q.tel", Sync.State.encode(state))
+        Sync.adopt(List(t"$home/cache/sync"), t"$home/state/sync")
+        (before, adopted, Sync.targets(Nil, t"$home/state/sync").size, Sync.targets(Nil, Unset))
+
+      . assert(_ == (Nil, List(Sync.Target.Github(t"o", t"r")), 1, Nil))
+
       test(m"a page with issues has their numbers after its title and a list of them at its foot"):
         api0(t"sample.Doc").let: (doc: Api.Entity) =>
           val scope: Scope = Scope.of(doc, Nil)
@@ -5783,7 +5803,7 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
         t"tel 1.0\n\n$text".read[Tel]
 
       def sectionFaults(text: Text): Int =
-        Workspace.faults(configuration(text)).count(_(1).starts(t"/section"))
+        Workspace.faults(configuration(text)).count(_.pointer.starts(t"/section"))
 
       val inline: Text =
         t"store .\n  at release=1.2.0\nsection guide docs en-US section.tel\n  overlay api\n  glossary glossary.tel\nsession\nclasspath a.jar\n"
@@ -5821,6 +5841,54 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
           sectionFaults(t"section guide doc\n  translation fr fr\n") )
 
       . assert(_ == (1, 1))
+
+      // The line and the code of each fault the schema finds in a configuration's file.
+      def invalid(text: Text): List[(Optional[Int], Text)] =
+        Workspace.invalid(t"config.tel", t"tel 1.0\n\n$text").map:
+          case Block.Diagnostic(_, location, _, _, _, code) =>
+            (location.let(_.line), code.lay(t"")(_.text))
+
+          case _ =>
+            (Unset, t"")
+
+      test(m"a setting the schema does not have is a fault at its line, wherever it is"):
+        invalid(t"section guide doc\nclasspth a.jar\n").map: (line, code) =>
+          (line, code.starts(t"↯/f.27.3.1"))
+
+      . assert(_ == List((4, true)))
+
+      test(m"what every Pyrocosm tool reads from a configuration is no fault"):
+        val settings: Text =
+          t"section guide doc\nrecord-browser /opt/chrome\npresent-port 8062\nserve\n" +
+            t"port 8080\nlanguage fr\neditor-link vscode\nno-upgrade-check\n" +
+            t"swarm-port 8095\nswarm-token secret\nconnect build\nconnect farm\n" +
+            t"connect-port 0\ninvite-expiry 2h\nlog-level warn\n"
+
+        val blocks: Text =
+          t"machine build\n  host build.example\n  capability scala\n" +
+            t"credential github\n  env GITHUB_TOKEN\n"
+
+        (invalid(settings), invalid(t"section guide doc\n$blocks"))
+
+      . assert(_ == (Nil, Nil))
+
+      test(m"a setting said twice, which is said once, is a fault which says so"):
+        val text: Text = t"tel 1.0\n\nsection guide doc\nsession\nsession\n"
+
+        Workspace.invalid(t"config.tel", text).map:
+          case Block.Diagnostic(_, _, Block.Paragraph(inlines) :: _, _, _, _) =>
+            Blocks.plain(inlines)
+
+          case _ =>
+            t""
+
+      . assert(_ == List(t"A setting which is said once is said more than once."))
+
+      test(m"a `document` and an `original`, as sections were once configured, have their codes"):
+        ( invalid(t"document doc\n").map(_(1)), invalid(t"original en en\n").map(_(1)),
+          invalid(t"section guide\n").map(_(1).starts(t"↯/f.27.3.1")) )
+
+      . assert(_ == (List(t"↯/f.27.3.9"), List(t"↯/f.27.3.8"), List(true)))
 
       test(m"a store says where it is, and each `at` a value the documents are read at"):
         import strategies.throwUnsafely
@@ -6886,72 +6954,81 @@ entry .Channel
       def relative(config: Workspace.Config, directory: Text, suffix: Text): List[Text] =
         config.library.files(t"${config.root}/docs/$directory", suffix).map(_.skip(config.root.length + 1))
 
-      def part(config: Workspace.Config, words: Text*): Workspace.Config =
-        partly(config, config.root, words.to[List]) match
+      // A compile of the paths named, read in what `--language` was given.
+      def part(config: Workspace.Config, paths: List[Text], language: Optional[Text] = Unset)
+      :   Workspace.Config =
+
+        partly(config, config.root, paths, language) match
           case config: Workspace.Config => config
           case complaint: Text          => panic(m"the words were refused: $complaint")
 
-      def refused(config: Workspace.Config, words: Text*): Boolean =
-        partly(config, config.root, words.to[List]) match
+      def refused
+        ( config:   Workspace.Config,
+          paths:    List[Text],
+          language: Optional[Text] = Unset,
+          wanting:  Boolean        = false )
+      :   Boolean =
+
+        partly(config, config.root, paths, language, wanting) match
           case config: Workspace.Config => false
           case complaint: Text          => true
 
       test(m"a compile whose words name nothing is of everything, in every language"):
-        val config: Workspace.Config = part(configured(), t"--force")
+        val config: Workspace.Config = part(configured(), Nil)
         (config.partial, config.tongues, relative(config, t"guide", t".md").size)
 
       . assert(_ == (false, List(t"fr", t"fr-CA"), 2))
 
       test(m"`--language` reads the languages named, and the one the documents are written in"):
-        val config: Workspace.Config = part(configured(), t"--language", t"fr")
+        val config: Workspace.Config = part(configured(), Nil, t"fr")
         (config.partial, config.spoken, config.tongues)
 
       . assert(_ == (true, List(t"en", t"fr"), List(t"fr")))
 
       test(m"`--language` with the language the documents are written in reads no other"):
-        val config: Workspace.Config = part(configured(), t"--language=en")
+        val config: Workspace.Config = part(configured(), Nil, t"en")
         (config.partial, config.tongues)
 
       . assert(_ == (true, Nil))
 
       test(m"languages are separated by commas, and named as a tag or as the store has them"):
-        (part(configured(), t"--language", t"fr,fr-CA").tongues, part(configured(), t"--language", t"fr/CA").tongues)
+        (part(configured(), Nil, t"fr,fr-CA").tongues, part(configured(), Nil, t"fr/CA").tongues)
 
       . assert(_ == (List(t"fr", t"fr-CA"), List(t"fr-CA")))
 
       test(m"a language the store does not have is refused, and so is `--language` alone"):
         val config: Workspace.Config = configured()
-        (refused(config, t"--language", t"de"), refused(config, t"--language"))
+        (refused(config, Nil, t"de"), refused(config, Nil, wanting = true))
 
       . assert(_ == (true, true))
 
       test(m"a document named is the only document listed, and no overlay is"):
-        val config: Workspace.Config = part(configured(), t"docs/guide/intro.md")
+        val config: Workspace.Config = part(configured(), List(t"docs/guide/intro.md"))
         (config.partial, relative(config, t"guide", t".md"), relative(config, t"api", t".tel"))
 
       . assert(_ == (true, List(t"docs/guide/intro.md"), Nil))
 
       test(m"a directory named lists what is beneath it, however it is written"):
-        val config: Workspace.Config = part(configured(), t"./docs/guide/more/")
+        val config: Workspace.Config = part(configured(), List(t"./docs/guide/more/"))
         relative(config, t"guide", t".md")
 
       . assert(_ == List(t"docs/guide/more/other.md"))
 
-      test(m"an overlay named is the only overlay listed, and a language's value is no path"):
-        val config: Workspace.Config = part(configured(), t"--language", t"fr", t"docs/api/sample.tel")
+      test(m"an overlay named is the only overlay listed, read in the language named"):
+        val config: Workspace.Config = part(configured(), List(t"docs/api/sample.tel"), t"fr")
         (relative(config, t"api", t".tel"), relative(config, t"guide", t".md"), config.tongues)
 
       . assert(_ == (List(t"docs/api/sample.tel"), Nil, List(t"fr")))
 
       test(m"a file named outright is still read by a partial compile"):
-        val config: Workspace.Config = part(configured(), t"docs/guide/intro.md")
+        val config: Workspace.Config = part(configured(), List(t"docs/guide/intro.md"))
         config.library.text(t"${config.root}/docs/guide/more/other.md")
 
       . assert(_ == t"# Other\n")
 
       test(m"a path outside every section, and one where nothing is, are refused"):
         val config: Workspace.Config = configured()
-        (refused(config, t"elsewhere/x.md"), refused(config, t"docs/guide/nothing.md"))
+        (refused(config, List(t"elsewhere/x.md")), refused(config, List(t"docs/guide/nothing.md")))
 
       . assert(_ == (true, true))
 
@@ -7027,13 +7104,11 @@ entry .Channel
 
       . assert(_ == (1, 0, 1, 1))
 
-    suite(m"Exhaustion"):
-      test(m"a heap's exhaustion is told from another failure, and found beneath what it caused"):
-        val heap: Throwable = OutOfMemoryError("Java heap space")
-        val wrapped: Throwable = java.util.concurrent.ExecutionException(RuntimeException(heap))
-        (exhausted(heap), exhausted(wrapped), exhausted(RuntimeException("no")), exhausted(null))
+    suite(m"Exit statuses"):
+      test(m"every status of fuel's own is in 32–99, and no two are the same"):
+        pyrocosm.Harness.statuses(fuel.statuses)
 
-      . assert(_ == (true, true, false, false))
+      . assert(_ == Nil)
 
     suite(m"Bolt codes"):
       // A diagnostic's code, as it is written.
