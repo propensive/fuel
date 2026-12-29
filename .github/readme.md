@@ -38,9 +38,9 @@ fuel quit          # stop the daemon, and any server it runs
 
 A command which did what it was asked exits with status 0. A compile, or a document shown, in
 which a problem was found exits with status 1, a command line fuel did not understand with
-status 2, and a compile in a project with no section of documents with status 3: these, and
-the statuses of `install`, `upgrade`, `serve` and `swarm`, are the same in every Pyrocosm tool.
-A failure of the daemon
+status 2, a compile in a project with no section of documents with status 3, and a command
+whose configuration is not valid with status 17: these, and the statuses of `install`,
+`upgrade`, `serve` and `swarm`, are the same in every Pyrocosm tool. A failure of the daemon
 itself while it carries out a command (running out of memory, say) is reported on the standard
 error, with where it was thrown, and the command exits with status 18. Fuel's own are from 32:
 
@@ -139,11 +139,16 @@ filesystem, in the one language its section says, if it says one.
 The name is the first part of the address of each of the section's documents,
 `/doc/guide/intro.md`, whatever its directories are called and whichever language is read. It
 is one segment of an address, so it holds no `/` or `#`, and no two sections share one. A
-`section` which is not what the schema allows — not a name and a directory — is a failure,
-and so are an `original` and a `translation`, which said a section's languages before a store
-did, and a `document` line, which a section once was. A directory given by `--document` or in
-the environment has nowhere to say more, and is the section named by its last segment, read
-in place of the configuration's.
+directory given by `--document` or in the environment has nowhere to say more, and is the
+section named by its last segment, read in place of the configuration's.
+
+The whole configuration is held to its schema, every setting of it. A setting the schema does
+not have — one which is misspelt, say — a setting given more values than it takes, a `section`
+which is not a name and a directory, an `original` or a `translation`, which said a section's
+languages before a store did, and a `document` line, which a section once was, are each a
+fault: it is reported at its line of the file, on the standard error, and `compile`, `show`,
+`present`, `record` and `sync` do nothing and exit with status 17 until it is put right. A
+`machine` and a `credential` are Pyrocosm's, and are not held to Fuel's schema.
 
 What a reader is told of a section is not in the configuration but among its documents, in
 the section's file, its `metadata`, so that it is translated as everything else there is. It

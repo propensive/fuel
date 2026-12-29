@@ -312,7 +312,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         case text: Text => safely(text.as[Int]).or(Presenter.port)
         case _          => Presenter.port
 
-      execute:
+      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
         given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
         given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
 
@@ -381,7 +381,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         case text: Text => absolute(directory, text)
         case _          => Unset
 
-      execute:
+      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
         given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
         given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
 
@@ -466,7 +466,9 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val config: Workspace.Config = Workspace.load(directory)
       val strays: List[Text] = rest.strays(settings)
       val operands: List[Text] = rest.operands(settings).words
-      ambient(show(config, directory, operands, strays))
+
+      if !config.invalid.nil then ambient(misconfigured(config))
+      else ambient(show(config, directory, operands, strays))
 
     // `fuel search <query>`: the daemon's API, searched; `-Type` is a term of the query, so only
     // a `--flag` is not, and none is one `search` takes.
@@ -495,7 +497,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
 
       // An execution of its own, and not `ambient`'s, since a flag's value is read only
       // where the execution's `Effectful` is, which `ambient` does not pass on to its body.
-      execute:
+      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
         given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
         given Console = caps.unsafe.unsafeAssumePure(summon[Console])
         given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
@@ -503,7 +505,9 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         given WorkingDirectory =
           caps.unsafe.unsafeAssumePure(summon[Invocation].workingDirectory)
 
-        type Outcome = Exit | Tool.Missing.type | Tool.Failed.type | Tool.UsageError.type
+        type Outcome =
+          Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type |
+            Tool.UsageError.type
 
         if !strays.nil then Fuel.misuse(ui.synopsis.compile, strays): Outcome
         else compile(config, force, directory, paths, ui.Spoken.value, wanting)
@@ -518,7 +522,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         case List(name) => Sync.Target.parse(List(t"github", name))
         case _          => Unset
 
-      ambient:
+      if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         if !strays.nil || target.absent then Fuel.misuse(ui.synopsis.github, strays)
         else sync(config, directory, target)
 
@@ -527,7 +531,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val strays: List[Text] = rest.strays(settings)
       val operands: List[Text] = rest.operands(settings).words
 
-      ambient:
+      if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         if !strays.nil || !operands.nil then Fuel.misuse(ui.synopsis.sync, strays)
         else sync(config, directory, Unset)
 
@@ -536,6 +540,16 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
         List(ui.Compile, ui.Show, ui.Search, ui.Present, ui.Record, ui.Transcript, ui.Sync)
 
       ambient(Fuel.usage(own))
+
+// A configuration the schema finds a fault in is not one to act on, since what it says is not
+// what was meant: each fault is said at its place in the file, on the standard error, and the
+// command ends as misconfigured, having done nothing.
+private def misconfigured(config: Workspace.Config)(using Stdio, Environment)
+:   Tool.Misconfigured.type =
+
+  val renderer: TerminalRenderer = TerminalRenderer()
+  renderer.blocks(config.invalid, width).each: (line: Teletype) => Err.println(line)
+  Tool.Misconfigured
 
 // Compiles every configured directory into the daemon's corpus, which the dashboard shows, and
 // reports a line per section and a line per file that could not be read.
@@ -651,7 +665,7 @@ private def compile
     language:  Optional[Text],
     wanting:   Boolean )
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | Tool.Missing.type | Tool.Failed.type | Tool.UsageError.type =
+:   Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type | Tool.UsageError.type =
 
   partly(config0, directory, paths, language, wanting) match
     case complaint: Text =>
@@ -664,7 +678,7 @@ private def compile
 
 private def compile(config: Workspace.Config, force: Boolean)
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | Tool.Missing.type | Tool.Failed.type =
+:   Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type =
 
   if config.documents.nil then
     // What is wrong with the sections the configuration has, if that is why there is none.
@@ -677,7 +691,9 @@ private def compile(config: Workspace.Config, force: Boolean)
       ( t"fuel: add `section <name> <dir>` to .pyrocosm/fuel/config.tel, and a `store <dir>` " +
           t"where a Jiku store holds the documents" )
 
-    Tool.Missing
+    // No section because those it has are wrong is a configuration which is not valid; no
+    // section because it has none is nothing to work on.
+    if config.badSections.nil then Tool.Missing else Tool.Misconfigured
   else
     // On a terminal the compile runs behind a board: a gauge of the work, and each problem as
     // it is found; the report follows once the board has closed. Where the input or the output

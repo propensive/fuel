@@ -5822,6 +5822,54 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
 
       . assert(_ == (1, 1))
 
+      // The line and the code of each fault the schema finds in a configuration's file.
+      def invalid(text: Text): List[(Optional[Int], Text)] =
+        Workspace.invalid(t"config.tel", t"tel 1.0\n\n$text").map:
+          case Block.Diagnostic(_, location, _, _, _, code) =>
+            (location.let(_.line), code.lay(t"")(_.text))
+
+          case _ =>
+            (Unset, t"")
+
+      test(m"a setting the schema does not have is a fault at its line, wherever it is"):
+        invalid(t"section guide doc\nclasspth a.jar\n").map: (line, code) =>
+          (line, code.starts(t"↯/f.27.3.1"))
+
+      . assert(_ == List((4, true)))
+
+      test(m"what every Pyrocosm tool reads from a configuration is no fault"):
+        val settings: Text =
+          t"section guide doc\nrecord-browser /opt/chrome\npresent-port 8062\nserve\n" +
+            t"port 8080\nlanguage fr\neditor-link vscode\nno-upgrade-check\n" +
+            t"swarm-port 8095\nswarm-token secret\nconnect build\nconnect farm\n" +
+            t"connect-port 0\ninvite-expiry 2h\nlog-level warn\n"
+
+        val blocks: Text =
+          t"machine build\n  host build.example\n  capability scala\n" +
+            t"credential github\n  env GITHUB_TOKEN\n"
+
+        (invalid(settings), invalid(t"section guide doc\n$blocks"))
+
+      . assert(_ == (Nil, Nil))
+
+      test(m"a setting said twice, which is said once, is a fault which says so"):
+        val text: Text = t"tel 1.0\n\nsection guide doc\nsession\nsession\n"
+
+        Workspace.invalid(t"config.tel", text).map:
+          case Block.Diagnostic(_, _, Block.Paragraph(inlines) :: _, _, _, _) =>
+            Blocks.plain(inlines)
+
+          case _ =>
+            t""
+
+      . assert(_ == List(t"A setting which is said once is said more than once."))
+
+      test(m"a `document` and an `original`, as sections were once configured, have their codes"):
+        ( invalid(t"document doc\n").map(_(1)), invalid(t"original en en\n").map(_(1)),
+          invalid(t"section guide\n").map(_(1).starts(t"↯/f.27.3.1")) )
+
+      . assert(_ == (List(t"↯/f.27.3.9"), List(t"↯/f.27.3.8"), List(true)))
+
       test(m"a store says where it is, and each `at` a value the documents are read at"):
         import strategies.throwUnsafely
         val text: Text = t"store docs\n  at release=1.2.0\n  at edition=full\nsection guide doc\n"

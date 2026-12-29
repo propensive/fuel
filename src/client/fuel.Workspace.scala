@@ -34,8 +34,9 @@ package fuel
 
 import soundness.*
 
+import codepages.utf8Codepage
 import dysasymptotics.{linearAccess, linearSize}
-import pyrocosm.Tool
+import pyrocosm.{Block, Filing, Tool}
 import pyrocosm.decodables.boolean
 
 // The project as the settings describe it: its root (the parent of the `.pyrocosm` holding
@@ -66,23 +67,104 @@ object Workspace:
   val schemaResource: Text = t"fuel/config.schema.tel"
   lazy val schema: stratiform.Tels = pyrocosm.Tels.schema(schemaResource)
 
-  // Every fault the schema finds in a configuration, with the path of what it concerns.
-  def faults(tel: Tel): List[pyrocosm.Tels.Fault] = pyrocosm.Tels.faults(tel, schema)
+  // What Pyrocosm reads from a tool's configuration as a block of its own, which this schema
+  // does not describe: a fault within one is not Fuel's to find.
+  private val foreign: List[Text] = List(t"machine", t"credential")
 
-  // The code of what is wrong with the configuration's sections, `↯/f.27.3.<variant>`: a fault
-  // the schema finds, which carries the TEL error's own code (1); a section's name which cannot
-  // be one (2); a section written in what is not a language (3); an `original` or a
-  // `translation`, as a section's languages were configured, beneath no `section` (8); a
-  // `document`, as a section was configured (9); two sections of one name (10); and no
-  // section at all (11). The fourth to the seventh were of a `translation`, and are no longer
-  // raised: a section's languages are those of the Jiku store which holds it, whose own
-  // problems have the store's code (`Depot`).
+  // Every fault the schema finds in a configuration, with the path of what it concerns: in any
+  // setting of it, and not in its sections alone.
+  def faults(tel: Tel): List[pyrocosm.Tels.Fault] =
+    pyrocosm.Tels.faults(tel, schema).filter: (fault: pyrocosm.Tels.Fault) =>
+      !foreign.has(fault.components.head.or(t""))
+
+  // What the schema finds wrong with a configuration, read from the text of its file: each
+  // fault a diagnostic at its line of the file, with the lines around it. A text which is not
+  // TEL has none, since Pyrocosm reads such a file as no configuration at all.
+  def invalid(file: Text, text: Text): List[Block] =
+    import parsing.trackPositions
+
+    safely(text.read[Tel]).lay(Nil: List[Block]): (tel: Tel) =>
+      pyrocosm.Tels.diagnostics(file, tel, faults(tel), source = text)
+        ( explain(tel, _), code(_) )
+
+  // The code of what is wrong with the configuration, `↯/f.27.3.<variant>`: a fault the schema
+  // finds, which carries the TEL error's own code (1); a section's name which cannot be one
+  // (2); a section written in what is not a language (3); an `original` or a `translation`,
+  // as a section's languages were configured, beneath no `section` (8); a `document`, as a
+  // section was configured (9); two sections of one name (10); and no section at all (11).
+  // The fourth to the seventh were of a `translation`, and are no longer raised: a section's
+  // languages are those of the Jiku store which holds it, whose own problems have the
+  // store's code (`Depot`).
   private[fuel] def bolt(variant: Int): fulminate.Bolt =
     FuelBolts(FuelBolts.client, FuelBolts.sections, variant)
 
+  // How a section's languages, and a directory of documents, were once configured at the top
+  // of the file: each is a fault the schema finds, as any keyword it does not have is, and has
+  // a code of its own, since what to write in its place can be said.
+  private val former: List[Text] = List(t"original", t"translation")
+
+  private def code(fault: pyrocosm.Tels.Fault): fulminate.Bolt =
+    Compounds.keywords(fault) match
+      case keyword :: Nil if former.has(keyword)    => bolt(8)
+      case keyword :: Nil if keyword == t"document" => bolt(9)
+      case _                                        => bolt(1).carrying(fault.error.bolt)
+
+  // What a fault the schema finds means, by the path of what it concerns: in a section or the
+  // store, `section`, the section's index, and the keywords and indices beneath it; and in
+  // any other setting, its keyword.
+  private def explain(tel: Tel, fault: pyrocosm.Tels.Fault): Text =
+    val path: List[Text] = fault.components
+    val top: Text = path.head.or(t"")
+
+    if top == t"section" || top == t"store" then sectional(tel, fault.error, path)
+    else general(fault.error, path)
+
+  // What a fault means in a setting which is not a section's or the store's.
+  private def general(error: Tel.Error, path: List[Text]): Text =
+    import Tel.Error.Reason
+
+    val keywords: List[Text] = path.filter: segment => safely(segment.as[Int]).absent
+    val last: Text = keywords.reverse.head.or(t"")
+    val parent: Text = keywords.reverse.skip(1).head.or(t"")
+
+    error.reason match
+      case Reason.UnknownKeyword =>
+        if keywords.size == 1 && former.has(last) then
+          t"`$last` is no longer how a section's languages are said: they are those of the " +
+            t"Jiku store which holds its documents."
+        else if keywords.size == 1 && last == t"document" then
+          t"`document` is no longer how a directory of documents is configured: it is a " +
+            t"section, as `section guide doc`."
+        else if keywords.size == 1 then
+          t"`$last` is not a setting of fuel's configuration."
+        else
+          t"`$last` is not something a `$parent` says."
+
+      case Reason.TooManyAtoms | Reason.AtomAtNonAssignablePos =>
+        t"`$last` has more values than it takes."
+
+      case Reason.RequiredMemberAbsent =>
+        if parent == t"" then t"The configuration needs a `$last`."
+        else t"A `$parent` needs a `$last`."
+
+      // TEL says where such a fault is, which is what holds the setting, and not which
+      // setting it is: the configuration itself, for one of its own.
+      case Reason.NonRepeatableTooMany =>
+        if last == t"" then t"A setting which is said once is said more than once."
+        else t"A `$last` says more than once what it says once."
+
+      case Reason.MembersNonContiguous =>
+        val within: Text = if last == t"" then t"" else t" of a `$last`"
+
+        t"The lines of a setting$within which is repeated follow one another, with no other " +
+          t"setting between them."
+
+      case _ =>
+        t"${error.message.text}."
+
   // What a fault the schema finds in a section means, by the path of what it concerns:
   // `section`, the section's index, and the keywords and indices beneath it.
-  private def explain(tel: Tel, error: Tel.Error, path: List[Text]): Text =
+  private def sectional(tel: Tel, error: Tel.Error, path: List[Text]): Text =
     import Tel.Error.Reason
 
     val keywords: List[Text] = path.filter { segment => safely(segment.as[Int]).absent }
@@ -147,8 +229,9 @@ object Workspace:
       sync:       List[Sync.Target] = Nil,
       badSync:    List[Text]        = Nil,
       schemas:    List[Text]        = Nil,
-      // What is wrong with how the sections and the store are configured, with its code; and
-      // each section's directory with the language it is written in, where that is known.
+      // What is wrong with how the sections and the store are configured which the schema
+      // cannot say, with its code; and each section's directory with the language it is
+      // written in, where that is known.
       badSections:     List[(Text, fulminate.Bolt)] = Nil,
       languages:       List[(Text, Text)]           = Nil,
       // Each section, a name and its directory.
@@ -161,7 +244,10 @@ object Workspace:
       // `fuel compile <path>` names them; and whether it reads only some of the languages,
       // as `--language` says. A compile of everything has neither.
       only:            List[Text]                   = Nil,
-      narrowed:        Boolean                      = false ):
+      narrowed:        Boolean                      = false,
+      // What the schema finds wrong with the configuration's file, each fault a diagnostic at
+      // its place: a configuration with any is not valid, and no command acts on it.
+      invalid:         List[Block]                  = Nil ):
 
     // Whether this is a compile of a part of the documentation, which checks that part and
     // leaves the output, and what is served, as the last whole compile made them.
@@ -252,8 +338,8 @@ object Workspace:
     // A section whose directory is within the store's tree is read from the store,
     // in each language the store has, and is written in the first of them; any other is
     // read from the filesystem, in the one language it says, or says nothing of. What is
-    // wrong with the sections is kept, to be reported; where the schema finds a fault in
-    // them, none is read.
+    // wrong with the sections is kept, to be reported; where the schema finds a fault in the
+    // configuration, none is read.
     def words(tel: Tel): List[Text] = tel.atomTexts.to[List].filter(_ != t"")
 
     def lines(tel: Tel, keyword: Text): List[List[Text]] =
@@ -293,18 +379,15 @@ object Workspace:
     // A problem's sentence with its code.
     type Problem = (Text, fulminate.Bolt)
 
-    // The faults the schema finds in the sections, each as a sentence.
-    val unschematic: List[Problem] = project.config.lay(Nil: List[Problem]): (tel: Tel) =>
-      faults(tel).bind: (fault: pyrocosm.Tels.Fault) =>
-        val path: List[Text] = fault.components
-
-        if path.head.or(t"") != t"section" && path.head.or(t"") != t"store" then Nil
-        else List((explain(tel, fault.error, path), bolt(1).carrying(fault.error.bolt)))
+    // What the schema finds wrong with the configuration, from the text of its file, so that
+    // each fault has its line: every fault, wherever in the file, and a misspelt setting among
+    // them, which would otherwise be a setting nobody reads.
+    val invalid: List[Block] = project.file.lay(Nil: List[Block]): (file: Path on Linux) =>
+      Filing.text(file).lay(Nil: List[Block])(Workspace.invalid(file.encode, _))
 
     // The configuration as the schema reads it, where it finds no fault.
     val written: Optional[Sections] =
-      if !unschematic.nil then Unset
-      else project.config.let { (tel: Tel) => safely(tel.as[Sections]) }
+      if !invalid.nil then Unset else project.config.let: (tel: Tel) => safely(tel.as[Sections])
 
     // The store, opened, with what is wrong with it.
     val opened: (Optional[Depot], List[Problem]) =
@@ -353,31 +436,9 @@ object Workspace:
       (found, problems.bind(identity(_)))
 
     val read: List[(Optional[Group], List[Problem])] =
-      if !unschematic.nil then List((Unset, unschematic))
-      else written.lay(List[(Optional[Group], List[Problem])]())(_.section.map(group(_)))
+      written.lay(List[(Optional[Group], List[Problem])]())(_.section.map(group(_)))
 
     val groups: List[Group] = read.bind(_(0).let(List(_)).or(Nil))
-
-    // An `original` or a `translation`, as a section's languages were configured, is of
-    // nothing at the top level; and a `document` in the configuration is what a `section`
-    // was.
-    val loose: List[Problem] = project.config.lay(Nil: List[Problem]): (tel: Tel) =>
-      val stray: List[Problem] = List(t"translation", t"original").bind: keyword =>
-        lines(tel, keyword).map: (atoms: List[Text]) =>
-          val message: Text =
-            t"`$keyword ${atoms.join(t" ")}` is no longer how a section's languages are " +
-              t"said: they are those of the Jiku store which holds its documents"
-
-          (message, bolt(8))
-
-      val former: List[Problem] = lines(tel, t"document").map: (atoms: List[Text]) =>
-        val message: Text =
-          t"`document ${atoms.join(t" ")}` is no longer how a directory of documents is " +
-            t"configured: it is a section, as $form"
-
-        (message, bolt(9))
-
-      stray + former
 
     // The sections: each `section` of the configuration under its name. A directory given
     // another way — the `--document` flag, a variable — has nowhere to say more, and is the
@@ -399,7 +460,7 @@ object Workspace:
       . map: (name: Text) =>
           (t"more than one `section` is named `$name`: each has a name of its own", bolt(10))
 
-    val badSections: List[Problem] = read.bind(_(1)) + unstored + loose + shared
+    val badSections: List[Problem] = read.bind(_(1)) + unstored + shared
 
     val languages: List[(Text, Text)] = groups.bind: (group: Group) =>
       group.language.lay(List[(Text, Text)]()): (language: Text) =>
@@ -430,4 +491,5 @@ object Workspace:
         languages,
         sections,
         sectionFiles,
-        depot )
+        depot,
+        invalid = invalid )
