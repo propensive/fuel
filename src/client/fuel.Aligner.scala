@@ -34,15 +34,12 @@ package fuel
 
 import soundness.*
 
-import alphabets.hexLowerCase
 import dysasymptotics.linearSize
 import filesystemBackends.javaBaseFilesystem
 import httpBackends.javaNetHttp
 import internetAccess.online
 import logging.silentLogging
-import providers.javaBaseProvider
-import pyrocosm.Filing
-import systems.javaBaseSystem
+import pyrocosm.{Digests, Filing, Processes}
 
 // Montreal Forced Aligner, installed and run by fuel: a recording of a presentation's
 // transcript is aligned against the transcript, and the alignment — the time each word is
@@ -98,22 +95,19 @@ object Aligner:
 
   // micromamba's name for the running JVM's platform, as its releases name their executables;
   // `Unset` where there is none.
-  def platform(os: Text, arch: Text): Optional[Text] =
-    val system: Optional[Text] =
-      if os.lower.contains(t"mac") || os.lower.contains(t"darwin") then t"osx"
-      else if os.lower.contains(t"linux") then t"linux"
-      else Unset
+  def platform(os: Text, arch: Text): Optional[Text] = platform(pyrocosm.Platform.of(os, arch))
 
-    val architecture: Optional[Text] = arch.lower match
-      case t"x86_64" | t"amd64"  => t"64"
-      case t"aarch64" | t"arm64" => if system == t"osx" then t"arm64" else t"aarch64"
-      case _                     => Unset
+  def platform(platform: pyrocosm.Platform): Optional[Text] =
+    import pyrocosm.Platform.{Arch, Os}
 
-    system.let { system => architecture.let { architecture => t"$system-$architecture" } }
+    platform match
+      case pyrocosm.Platform(Os.Macos, Arch.X64)   => t"osx-64"
+      case pyrocosm.Platform(Os.Macos, Arch.Arm64) => t"osx-arm64"
+      case pyrocosm.Platform(Os.Linux, Arch.X64)   => t"linux-64"
+      case pyrocosm.Platform(Os.Linux, Arch.Arm64) => t"linux-aarch64"
+      case _                                       => Unset
 
-  def platform: Optional[Text] =
-    def property(name: Text): Text = summon[System](name).or(t"")
-    platform(property(t"os.name"), property(t"os.arch"))
+  def platform: Optional[Text] = platform(pyrocosm.Platform.host)
 
   def micromambaUrl(platform: Text): Text =
     t"https://github.com/mamba-org/micromamba-releases/releases/download/$micromambaVersion/micromamba-$platform"
@@ -148,9 +142,7 @@ object Aligner:
 
   // The key an alignment is cached by: the recording's bytes, the transcript, and the model.
   def key(audio: Data, transcript: Text, model: Text = english): Text =
-    val sound: Text = audio.digest[Sha2[256]].serialize[Hex]
-    val words: Text = t"$transcript\n$model\n$mfaSpec".digest[Sha2[256]].serialize[Hex]
-    t"$sound $words".digest[Sha2[256]].serialize[Hex].keep(24)
+    Digests.of(Digests.of(audio), transcript, model, mfaSpec).keep(24)
 
   // The commands, as the arguments of each process, so that they can be read and tested.
   def createCommand(home: Home): List[Text] =
@@ -180,23 +172,12 @@ object Aligner:
   // A process run to completion: its exit status and its output, standard output and errors
   // interleaved as they were written, which is how micromamba and MFA are read when they fail.
   // Its variables are MFA's and micromamba's, over the JVM's own, and `HOME` the environment's.
-  // A gap in Soundness: guillotine reads a process's output and its errors apart, and has no
-  // way to read them interleaved (soundness#2503), so the JDK's `ProcessBuilder` is used here,
-  // and here alone. A process which cannot be started has no output, and a status of -1.
-  private[fuel] def run(arguments: List[Text], home: Home)(using Environment): (Int, Text) =
-    val home0: Optional[Text] = summon[Environment].variable(t"HOME")
+  // A process which cannot be started has a status of -1, and says so.
+  private[fuel] def run(arguments: List[Text], home: Home)(using Environment): Processes.Ran =
+    val own: List[(Text, Text)] =
+      summon[Environment].variable(t"HOME").lay(Nil) { (home: Text) => List(t"HOME" -> home) }
 
-    safely:
-      val builder: java.lang.ProcessBuilder = java.lang.ProcessBuilder(arguments.map(_.s)*)
-      val environment: java.util.Map[String, String] = builder.environment().nn
-      variables(home).each { (name, value) => environment.put(name.s, value.s) }
-      home0.let { home => environment.put("HOME", home.s) }
-      builder.redirectErrorStream(true)
-      val process: java.lang.Process = builder.start().nn
-      val output: Text = String(process.getInputStream.nn.readAllBytes().nn, "UTF-8").nn.tt
-      (process.waitFor(), output)
-
-    . or((-1, t"${arguments.head.or(t"the command")} could not be started"))
+    Processes.run(arguments, variables(home).to[List] + own)
 
   private def tail(output: Text, lines: Int = 12): Text =
     output.cut(t"\n").filter(_.trim != t"").reverse.keep(lines).reverse.map { line => t"  $line" }.join(t"\n")
@@ -236,9 +217,10 @@ object Aligner:
       step(t"installing Montreal Forced Aligner"):
         if onDisk(home.mfa) then Unset else
           Err.println(t"fuel: installing Montreal Forced Aligner into ${home.env} (once; about 2 GB, a few minutes)")
-          run(createCommand(home), home) match
-            case (0, _)      => Unset
-            case (_, output) => t"micromamba could not create the environment:\n${tail(output)}"
+          val ran: Processes.Ran = run(createCommand(home), home)
+
+          if ran.ok then Unset
+          else t"micromamba could not create the environment:\n${tail(ran.output)}"
 
     // An acoustic model is kept zipped, a dictionary as its text.
     def modelFile(kind: Text): Text =
@@ -249,9 +231,8 @@ object Aligner:
       List(t"acoustic", t"dictionary").bind: (kind: Text) =>
         if onDisk(modelFile(kind)) then Nil else
           Err.println(t"fuel: downloading the $model $kind model")
-          run(downloadCommand(home, kind, model), home) match
-            case (0, _)      => Nil
-            case (_, output) => List(t"downloading the $kind model: \n${tail(output)}")
+          val ran: Processes.Ran = run(downloadCommand(home, kind, model), home)
+          if ran.ok then Nil else List(t"downloading the $kind model: \n${tail(ran.output)}")
       . head
 
   enum Outcome:
@@ -295,7 +276,7 @@ object Aligner:
     place(t"$corpus/talk.$suffix").let(Filing.replace(_, bytes))
     place(t"$corpus/talk.txt").let(Filing.replace(_, transcript))
 
-    def attempt(wide: Boolean): (Int, Text) =
+    def attempt(wide: Boolean): Processes.Ran =
       run(alignCommand(home, corpus, output, wide, model), home)
 
     val name: Text = audio.cut(t"/").reverse.head.or(audio)
@@ -303,18 +284,17 @@ object Aligner:
     val produced: Optional[Path on Linux] = place(t"$output/talk.json")
     def made: Boolean = produced.lay(false)(Filing.exists(_))
 
-    val result: (Int, Text) = attempt(false) match
-      case (0, text) if made => (0, text)
-      case (status, text) =>
+    val first: Processes.Ran = attempt(false)
+
+    val result: Processes.Ran =
+      if first.ok && made then first else
         Err.println(t"fuel: no alignment at the usual beam; trying wider beams")
         attempt(true)
 
-    result match
-      case (0, _) if made =>
-        val json: Text = produced.let(Filing.text(_)).or(t"")
-        place(t"$cache/align/$digest.json").let(Filing.replace(_, json))
-        place(work).let(Filing.wipe(_))
-        Outcome.Aligned(json, false)
-
-      case (_, text) =>
-        Outcome.Failed(t"Montreal Forced Aligner could not align $name:\n${tail(text)}")
+    if result.ok && made then
+      val json: Text = produced.let(Filing.text(_)).or(t"")
+      place(t"$cache/align/$digest.json").let(Filing.replace(_, json))
+      place(work).let(Filing.wipe(_))
+      Outcome.Aligned(json, false)
+    else
+      Outcome.Failed(t"Montreal Forced Aligner could not align $name:\n${tail(result.output)}")

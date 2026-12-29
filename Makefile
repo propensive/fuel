@@ -90,4 +90,4 @@ test-plain:
 dev:
 	./mill -w fuel.core.compile
 
-.PHONY: publishLocal assembly release xek-fetch install check tools snapshot snapshot-prune test test-plain dev
+.PHONY: publishLocal assembly release xek-fetch install check tools sync-deps snapshot snapshot-prune test test-plain dev

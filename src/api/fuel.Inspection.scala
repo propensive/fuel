@@ -204,27 +204,14 @@ object Inspection:
         jdkClasses(module).each(walker.load(_, true))
 
   // The top-level classes of the packages which a module of the running JDK exports to every
-  // module, each as `pkg.Name`, in the order the runtime image lists them. Soundness can list
-  // neither the JDK's modules nor the class files of its runtime image (soundness#2502), so
-  // they are read here alone, through the boot layer's modules and the `jrt:` filesystem.
+  // module, each as `pkg.Name`, package by package in the order of their names: not a nested
+  // or an anonymous class (`Outer$Inner`). The modules and the classes of the runtime image
+  // are hellenism's to list.
   private def jdkClasses(module: Text): List[Text] =
-    val image = java.nio.file.FileSystems.getFileSystem(java.net.URI.create("jrt:/")).nn
+    val runtime: Classpath.Entry.JavaRuntime.type = Classpath.Entry.JavaRuntime
 
-    java.lang.ModuleLayer.boot().nn.findModule(module.s).nn.optional.lay(Nil): found =>
-      val exports = Iterator.from(found.nn.getDescriptor.nn.exports.nn.iterator.nn).to[List]
-      val packages: List[Text] = exports.filter(!_.nn.isQualified).map(_.nn.source.nn.tt)
-
-      packages.bind: (pkg: Text) =>
-        val directory = image.getPath("/modules", module.s, pkg.tr('.', '/').s).nn
-
-        if !java.nio.file.Files.isDirectory(directory) then Nil else
-          val stream = java.nio.file.Files.list(directory).nn
-          val paths = Iterator.from(stream.iterator.nn).to[List]
-          val files: List[Text] = paths.map(_.nn.getFileName.nn.toString.tt)
-          stream.close()
-
-          files.filter(_.ends(t".class")).map(_.skip(6, Rtl)).filter(topLevelJava).map: file =>
-            t"$pkg.$file"
+    runtime.exports(module).bind: (pkg: Text) =>
+      runtime.classes(module, pkg).filter(!_.contains('$'))
 
   // Whether a class file's simple name is a top-level class's: not a nested or anonymous
   // class's (`Outer$Inner`), nor a module's or package's descriptor.

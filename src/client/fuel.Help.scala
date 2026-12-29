@@ -153,7 +153,7 @@ object Help:
   // Announces at `file` that this process serves a site at `address`; `false` if it could not
   // be written.
   def announce(file: Path on Linux, address: Text): Boolean =
-    Shares.publish(file, Site(address, ProcessHandle.current().nn.pid().toString.tt))
+    Shares.publish(file, Site(address, pyrocosm.Platform.pid.show))
 
   // Withdraws the announcement at `file`: a share which is not there is one nobody serves.
   def withdraw(file: Path on Linux): Unit = Filing.wipe(file)

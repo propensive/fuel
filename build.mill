@@ -65,6 +65,15 @@ object settings:
 
       s"$nextVersion-${tree.take(12)}${if dirty then "-dirty" else ""}"
 
+  // The date a Pyrocosm tool reports (`fuel about`), written by its build into the
+  // `META-INF/pyrocosm/<name>/date` resource: `<NAME>_RELEASE_DATE` when it is set, and
+  // otherwise the date of HEAD's commit, as `YYYY-MM-DD`, so that the same commit always builds
+  // the same jar.
+  def buildDate(env: Map[String, String], name: String): String =
+    env.get(s"${name.toUpperCase}_RELEASE_DATE").filter(_.nonEmpty).getOrElse:
+      val root = mill.api.BuildCtx.workspaceRoot
+      os.proc("git", "log", "-1", "--format=%cs").call(cwd = root).out.text().trim
+
   val scalaOptions = Seq(
     // The fork's opt-in behaviours, enabled by name, exactly as the Soundness build enables them —
     // fuel compiles Soundness idioms from Soundness's own TASTy, so it needs the same repairs.
@@ -105,9 +114,13 @@ object settings:
     "-language:experimental.saferExceptions",
     "-language:experimental.subCases",
     "-language:experimental.multiSpreads",
-    // Capture checking, as flare and pyrocosm; separation checking is left off, as in those,
-    // since the web module threads WebSocket handlers the separation checker rejects. A module
-    // that derives a stratiform codec (none yet) must switch both off, as flare's `records` does.
+    // Capture checking, without separation checking (`-language:experimental.separationChecking`,
+    // which Soundness's strictest modules, Fever, Fume and Fury are built with). It was tried
+    // here on 2026-12-29 and refuses `code`, the first module: ten mutable fields of classes
+    // which are not `Mutable` (one in `Linker`, nine in the embedding's classes in
+    // `fuel_code.scala`). Nothing above `code` could be tried until those are written for it,
+    // so the option stays off in every module here. A module that derives a stratiform codec
+    // (none yet) must switch both off, as flare's `records` does.
     "-Ycc-new",
     "-language:experimental.captureChecking")
 
@@ -168,7 +181,8 @@ object settings:
     "telekinesis-core",          // HTTP: whether an external link answers
     "telekinesis-jvm",
     "urticose-core",             // Url
-    "gigantism-core")            // Kind: the kind of a type
+    "gigantism-core",            // Kind: the kind of a type
+    "vexillology-core")          // Bitset: the entries a search's criterion admits
   . map(component(soundness))
 
   // `fuel-client`: the daemon, its subcommands and the dashboard.
@@ -287,14 +301,16 @@ trait Publishing extends Fork, SonatypeCentralPublishModule:
     zos.close()
     PathRef(jar)
 
-// A Pyrocosm tool's published module: its sources, plus the version resource `pyrocosm.Tool`
-// reports through `--version` and `about`.
+// A Pyrocosm tool's published module: its sources, plus the version and date resources
+// `pyrocosm.Tool` reports through `--version` and `about`.
 trait Pyrocosmic(name: String) extends Component:
   def buildVersion = Task.Input(settings.buildVersion(Task.env, name))
+  def buildDate = Task.Input(settings.buildDate(Task.env, name))
 
   override def resources = Task:
-    val file = Task.dest / "META-INF" / "pyrocosm" / name / "version"
-    os.write.over(file, buildVersion() + "\n", createFolders = true)
+    val directory = Task.dest / "META-INF" / "pyrocosm" / name
+    os.write.over(directory / "version", buildVersion() + "\n", createFolders = true)
+    os.write.over(directory / "date", buildDate() + "\n", createFolders = true)
     super.resources() ++ Seq(PathRef(Task.dest))
 
 // Fuel, the documentation tool.

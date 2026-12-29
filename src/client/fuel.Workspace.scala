@@ -294,6 +294,14 @@ object Workspace:
     def attributed(block: pyrocosm.Block, tongue: Text): pyrocosm.Block =
       depot.lay(block)(_.attributed(block, tongue))
 
+  // What completes a path being written, from `directory`: the names beneath what is written
+  // so far, with `~` for the user's home. It holds the directory's name and nothing of the
+  // invocation's, which a completion's source may not close over.
+  def pathnames(directory: Text): Text is Discoverable =
+    import systems.javaBaseSystem
+    given WorkingDirectory = () => directory
+    (operand, tab) => Pathname.complete(operand, tab)
+
   def load(directory: Text)(using Cli, Interpreter, Configurator, Environment): Config =
     // The project the directory is in, as `Tool` finds it: its root is what every path in the
     // configuration's file resolves against, and `directory` what a path given on the command
@@ -304,16 +312,20 @@ object Workspace:
     // A list-valued setting: the first of its sources to say anything gives the whole list,
     // so a flag replaces what the configuration lists; a file has a line for each entry, and
     // the command line separates them with `:`. Its paths resolve by where it was written.
+    // A path a setting takes is completed as a pathname, from the directory the command is
+    // run in, as an operand which names a file is.
+    val pathnames: Text is Discoverable = Workspace.pathnames(directory)
+
     def entries(setting: Setting of Text): List[Text] =
-      Fuel.paths(setting, project).map(_.encode)
+      Fuel.paths(setting, project, pathnames).map(_.encode)
 
     def listed(setting: Setting of Text): List[Text] =
       Fuel.list(setting).lay(Nil: List[Text])(_.value)
 
     val options: List[Text] = listed(ui.ScalacOption)
-    val fixtures: Optional[Text] = Fuel.path(ui.Fixtures, project).let(_.encode)
+    val fixtures: Optional[Text] = Fuel.path(ui.Fixtures, project, pathnames).let(_.encode)
     val imports: List[Text] = listed(ui.Imports)
-    val output: Optional[Text] = Fuel.path(ui.Output, project).let(_.encode)
+    val output: Optional[Text] = Fuel.path(ui.Output, project, pathnames).let(_.encode)
 
     // A `sync` line names a target whole — `sync github owner/repo` — which a `Setting`, reading
     // a field's first atom alone, cannot; so it is read from the configuration as `Tool` reads

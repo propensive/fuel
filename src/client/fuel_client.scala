@@ -279,6 +279,16 @@ object Client uses parasite.threads, surveillance.Watcher:
 // command line which are neither are its operands (`operands`), and an option it does not take
 // is a misuse of it (`strays`), as an operand missing or one too many is. `help`, `--help` and
 // `-h` are `Fuel.standard`'s, before any of this.
+// The operands of a command which name files, each completed as a pathname from the directory
+// the command is run in, beside whatever else is offered there; and the words they are.
+private def files(operands: List[Argument], directory: Text)(using Cli): List[Text] =
+  val pathnames: Text is Discoverable = Workspace.pathnames(directory)
+
+  operands.each: (argument: Argument) =>
+    argument.suggest(pathnames.discover(argument(), argument.tab.or(Prim)) + prior)
+
+  operands.words
+
 private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, Configurator)
 :   Execution =
 
@@ -303,7 +313,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val own: List[Flag | Setting] = List(ui.Align, ui.Said, ui.Spoken)
       val valued: List[Flag | Setting] = own + settings
       val strays: List[Text] = rest.strays(ui.Autoplay :: valued)
-      val operands: List[Text] = rest.operands(valued).words
+      val operands: List[Text] = files(rest.operands(valued), directory)
       val autoplay0: Boolean = ui.Autoplay().present
 
       // What is written for the port, which is refused where it is not one (`misported`),
@@ -387,10 +397,11 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val valued: List[Flag | Setting] = own + settings
 
       val strays: List[Text] = rest.strays(valued)
-      val operand: Optional[Text] = rest.operands(valued).words.head
+      val operand: Optional[Text] = files(rest.operands(valued), directory).head
 
       val browser: Optional[Text] =
-        Fuel.path(ui.RecordBrowser, Fuel.project(directory)).let(_.encode)
+        Fuel.path(ui.RecordBrowser, Fuel.project(directory), Workspace.pathnames(directory))
+        . let(_.encode)
 
       if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
@@ -469,14 +480,14 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
     // terminal's width, and checked against the presentation's states.
     case ui.Transcript() :: rest =>
       val strays: List[Text] = rest.strays(services)
-      val operands: List[Text] = rest.operands(services).words
+      val operands: List[Text] = files(rest.operands(services), directory)
       ambient(transcript(directory, operands, strays))
 
     // `fuel show <file>`: one document, compiled as `compile` would, set in the terminal.
     case ui.Show() :: rest =>
       val config: Workspace.Config = Workspace.load(directory)
       val strays: List[Text] = rest.strays(settings)
-      val operands: List[Text] = rest.operands(settings).words
+      val operands: List[Text] = files(rest.operands(settings), directory)
 
       if !config.invalid.nil then ambient(misconfigured(config))
       else ambient(show(config, directory, operands, strays))
@@ -505,7 +516,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       ui.Spoken()
       val valued: List[Flag | Setting] = ui.Spoken :: settings
       val strays: List[Text] = rest.strays(ui.Force :: Tool.ui.Terse :: valued)
-      val paths: List[Text] = rest.operands(valued).words
+      val paths: List[Text] = files(rest.operands(valued), directory)
 
       // A `--language` with nothing after it names no language.
       val wanting: Boolean = rest.words.reverse.head.lay(false)(_ == t"--language")
