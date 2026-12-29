@@ -115,17 +115,6 @@ object Recorder:
 
   case class Failure(variant: Int, message: Text)
 
-  // A port nothing listens on, which the deck is served on for the browser alone: asked of
-  // the system, and given back to be used.
-  def port(): Int =
-    safely:
-      val socket: java.net.ServerSocket = java.net.ServerSocket(0)
-      val port: Int = socket.getLocalPort
-      socket.close()
-      port
-
-    . or(Presenter.port + 1)
-
   // The script which owns the page's clock, run before any of the page's own: time is what
   // `advance` last said, so a timer is run, and an animation frame given, only as the clock is
   // moved past it; and each animation of the page's — a transition, a CSS animation or one of

@@ -54,6 +54,7 @@ command does. Fuel's own are from 32:
 | `35` | the transcript does not cue the presentation's states, each once and in order |
 | `36` | the presentation could not be recorded |
 | `37` | the issues of an attached tracker could not be fetched |
+| `38` | the presentation could not be served |
 
 Every error, diagnostic and failure fuel reports is named by a bolt code, the scheme of all of
 Propensive's projects: `↯/f.25` to `↯/f.28` are fuel's (its core, API, client and launcher), as
@@ -269,7 +270,9 @@ caption  The *inner* planets
 `fuel present <file>` shows a presentation in a browser, at `http://localhost:8061/` (or at the
 port `present-port` says in the configuration, or `--present-port` on the command line; a
 value which is not a port is refused, and nothing is served), until Ctrl+C: the slides alone,
-filling the window, each a 16:9 canvas scaled to the screen. The arrow, page and space keys
+filling the window, each a 16:9 canvas scaled to the screen. It is served beside whatever
+`fuel serve` serves, which stays where it is; a port something else has is said, and the
+command exits with status 38. The arrow, page and space keys
 step through the slides, an animation's frames first; `f` toggles full screen. A presentation
 is a TEL document of `slide`s, each holding Markdown or a block of code
 ([`doc/slides.tel`](../doc/slides.tel) is an example):

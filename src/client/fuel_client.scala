@@ -67,11 +67,12 @@ extends Status(35, t"the transcript does not cue the presentation's states, each
 
 object Unrecorded extends Status(36, t"the presentation could not be recorded")
 object SyncFailed extends Status(37, t"the issues of an attached tracker could not be fetched")
+object Unpresented extends Status(38, t"the presentation could not be served")
 
 // Every status which is fuel's own, for the suite to check against Pyrocosm's
 // (`Harness.statuses`).
 val statuses: List[Status] =
-  List(NoDocument, Misaligned, Unaligned, Incoherent, Unrecorded, SyncFailed)
+  List(NoDocument, Misaligned, Unaligned, Incoherent, Unrecorded, SyncFailed, Unpresented)
 
 // Fuel's user interface, in one namespace: its subcommands, flags and settings.
 object ui:
@@ -319,7 +320,13 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
 
         type Outcome =
           Exit | Tool.UsageError.type | Tool.Misconfigured.type | NoDocument.type |
-            Misaligned.type | Unaligned.type | Incoherent.type
+            Misaligned.type | Unaligned.type | Incoherent.type | Unpresented.type
+
+        // A port which could not be taken is one something else has: another presentation,
+        // most likely.
+        def unserved(port: Int): Outcome =
+          Err.println(t"fuel: the presentation could not be served on port ${port.show}")
+          Unpresented
 
         (operands, port.number) match
           case (List(operand), number: Int) if strays.nil =>
@@ -343,13 +350,17 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
                   Presenter.frontend(number, styles, scripts, media)
 
                 async(frontend.run(Presenter.interface(title, deck))((_: pyrocosm.Event) => ()))
-                val url: Text = t"http://localhost:${number.show}/"
-                Out.println(t"fuel: presenting $title at $url (Ctrl+C to stop)")
 
-                Attend.interrupt()
-                frontend.stop()
-                Out.println(t"fuel: the presentation has stopped")
-                Exit.Ok: Exit
+                // The port it is served on is asked of the front-end, which says none where
+                // the port could not be taken: another presentation, or anything else, has it.
+                frontend.bound().lay[Outcome](unserved(number)): (bound: Int) =>
+                  val url: Text = t"http://localhost:${bound.show}/"
+                  Out.println(t"fuel: presenting $title at $url (Ctrl+C to stop)")
+
+                  Attend.interrupt()
+                  frontend.stop()
+                  Out.println(t"fuel: the presentation has stopped")
+                  Exit.Ok
 
           case (List(_), _) if strays.nil =>
             Fuel.misported(port): Outcome
@@ -426,27 +437,30 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
                 case Presenter.Problem.Unaligned  => Unaligned
 
                 case (title: Text, deck: Block) =>
-                  // Served only for the browser which records it, on a port which is free.
-                  // It is served as `fuel present` serves it: with its own stylesheet, script
-                  // and videos.
-                  val port: Int = Recorder.port()
-
+                  // Served only for the browser which records it, on a free port, which the
+                  // front-end takes and says (`bound`). It is served as `fuel present` serves
+                  // it: with its own stylesheet, script and videos.
                   val frontend: pyrocosm.WebFrontend =
                     Presenter.frontend
-                      ( port, Presenter.styles(path), Presenter.scripts(path), Presenter.media(path) )
+                      ( 0, Presenter.styles(path), Presenter.scripts(path), Presenter.media(path) )
 
                   async(frontend.run(Presenter.interface(title, deck))((_: pyrocosm.Event) => ()))
-                  val url: Text = t"http://localhost:${port.show}/"
-                  val result = Recorder.record(url, align, output, size, rate, mode, browser)
-                  frontend.stop()
 
-                  result match
-                    case failure: Recorder.Failure =>
-                      unrecorded(failure)
+                  val unserved: Recorder.Failure =
+                    Recorder.Failure(3, t"the presentation could not be served to the browser")
 
-                    case _ =>
-                      Out.println(t"fuel: recorded $title to $output")
-                      Exit.Ok
+                  frontend.bound().lay[Outcome](unrecorded(unserved)): (port: Int) =>
+                    val url: Text = t"http://localhost:${port.show}/"
+                    val result = Recorder.record(url, align, output, size, rate, mode, browser)
+                    frontend.stop()
+
+                    result match
+                      case failure: Recorder.Failure =>
+                        unrecorded(failure)
+
+                      case _ =>
+                        Out.println(t"fuel: recorded $title to $output")
+                        Exit.Ok
 
           case _ =>
             Fuel.misuse(ui.synopsis.record, strays): Outcome

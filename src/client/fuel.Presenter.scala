@@ -385,9 +385,12 @@ object Presenter:
   // A frontend serving the interface on the port, which `run` serves until `stop`, its pages
   // linking the presentation's own stylesheet after Pyrocosm's, and running its own script
   // after Pyrocosm's, where it has them, and its videos served at the paths its pages ask for
-  // them by. Vouched pure, as the dashboard's is: it outlives the invocation which starts it.
+  // them by. It is a front-end of its own beside whatever the daemon serves
+  // (`WebFrontend.transient`): the documents `fuel serve` serves stay where they are, behind
+  // the machine's hub, while a presentation is shown and after it has stopped. A port of 0
+  // is a free one, which `bound()` names once it is served.
   def frontend
-    ( port:    Int,
+    ( port:    Int                = 0,
       styles:  Optional[Text]     = Unset,
       scripts: Optional[Text]     = Unset,
       media:   List[(Text, Text)] = Nil )
@@ -396,9 +399,8 @@ object Presenter:
 
     import webserverErrorPages.minimalErrorPage
 
-    scala.caps.unsafe.unsafeAssumePure:
-      pyrocosm.WebFrontend
-        ( port,
-          fallback = (request: Http.Request) => served(media, request.target),
-          styles   = styles,
-          scripts  = scripts )
+    // The fallback reads the videos' files, and is vouched pure as the front-end itself is.
+    val fallback: Http.Request -> Optional[Http.Response] =
+      scala.caps.unsafe.unsafeAssumePure: (request: Http.Request) => served(media, request.target)
+
+    pyrocosm.WebFrontend.transient(port, fallback = fallback, styles = styles, scripts = scripts)
