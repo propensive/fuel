@@ -6471,11 +6471,11 @@ entry .Channel
             fuel.Help.pagesFile(one).let(page(_, t"sample.Quiet"))
 
           val unserved: Optional[Text] = told(one)
-          fuel.Help.started(t"http://localhost:8090/fuel")
+          fuel.Help.started(0)
           val served: Optional[Text] = told(one)
           fuel.Help.publish(two)
           val moved: (Optional[Text], Optional[Text]) = (told(one), told(two))
-          fuel.Help.started(t"http://localhost:8060")
+          fuel.Help.started(8060)
           val kept: Optional[Text] = told(two)
           fuel.Help.stopped()
           (published, found, unserved, served, moved, kept, told(two))
@@ -6490,6 +6490,24 @@ entry .Channel
           val hub: Text = t"http://localhost:8090/fuel"
           val own: Text = t"http://localhost:8060"
           result == (true, t"/api/sample.Quiet", Unset, hub, (Unset, hub), own, Unset)
+
+      // A serving's watch keeps its announcement to where the site is, from before the
+      // serving starts until it stops, or until a later serving's watch takes its place.
+      test(m"a serving is watched until it stops, or a later serving is"):
+        try
+          val first: Int = fuel.Help.watch()
+          val awaited: Boolean = fuel.Help.watching(first)
+          fuel.Help.started(0)
+          val served: Boolean = fuel.Help.watching(first)
+          val second: Int = fuel.Help.watch()
+          val replaced: Boolean = !fuel.Help.watching(first) && fuel.Help.watching(second)
+          fuel.Help.started(0)
+          fuel.Help.stopped()
+          (awaited, served, replaced, fuel.Help.watching(second))
+        finally
+          fuel.Help.stopped()
+
+      . assert(_ == (true, true, true, false))
 
     // The documents as a Jiku store holds them: a store of two languages and two releases,
     // written as `jiku` writes one, and read as Fuel reads it.

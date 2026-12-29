@@ -40,8 +40,9 @@ import pyrocosm.{Block, Control, Event, Hints, Inline, Input, Interface, Live, P
 
 // The documents and the API as the web front-end `Tool` serves from the daemon: launched once,
 // for as long as the daemon lives, when a config says `serve`, and stopped by `fuel quit`. It
-// is served behind the machine's Pyrocosm hub, at `/fuel/` on the hub's origin (8090), from a
-// port of its own the hub reaches it by; a `port` in a config serves it on that port too.
+// is served by the machine's Pyrocosm hub, at `/fuel/` on the hub's origin (8090, or another
+// port while that is taken), with no port of its own: the hub asks the daemon for each page.
+// A `port` in a config serves it on that port as well, from the daemon itself.
 // `fuel serve` remains the interactive way to serve it, from a terminal. Every tab has a session
 // of its own, since every page has a URL of its own: `/doc/<section>/<path>` for a document,
 // `/api/<entity>` for an entity.
@@ -78,15 +79,30 @@ object Dashboard:
   // few times a second for as long as the front-end runs, which is what notices a new compile.
   // For as long as it is served, the site is announced to the other tools on the machine:
   // from when a serving starts, however it comes to — a configuration's `serve` or the
-  // command — until it is stopped or ends, which the front-end says once for each.
+  // command — until it is stopped or ends, which the front-end says once for each; and at
+  // the address it is found at, which a watch of each serving keeps the announcement to.
   val web: Tool.Web =
-    WebService.attending
-      ( started = (port: Int) => fuel.Help.started(fuel.Help.address(port)),
+    WebService.prepared
+      ( setup   = watch,
+        started = (port: Int) => fuel.Help.started(port),
         stopped = () => fuel.Help.stopped() ):
 
-      (audience: Audience) =>
+      (_: Unit, audience: Audience) =>
         val dashboard = Dashboard(audience)
         WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
+
+  // How often a serving's announcement is made what is so, for as long as it is served: the
+  // site's address is not known for good when the serving starts (`Help.watch`).
+  private val settling: Duration = 1.0*Second
+
+  private def watch(using Monitor, Probate): Unit =
+    val watch: Int = fuel.Help.watch()
+
+    async:
+      snooze(settling)
+      while fuel.Help.watching(watch) do snooze(settling)
+
+    ()
 
   // The URL of a document: its section and its path, each segment encoded.
   def docUrl(section: Text, path: Text): Text = Doc.url(section, path)

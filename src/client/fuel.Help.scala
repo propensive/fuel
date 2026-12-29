@@ -35,7 +35,7 @@ package fuel
 import soundness.*
 
 import environments.javaBaseEnvironment
-import pyrocosm.{Digests, Filing, Shares}
+import pyrocosm.{Digests, Filing, Shares, Swarm}
 
 // What Fuel knows of the API it last compiled, for another tool on this machine to show beside
 // a name — Flame's completions, say: each documented entity's address (`gossamer.Text#length`)
@@ -158,36 +158,40 @@ object Help:
   // Withdraws the announcement at `file`: a share which is not there is one nobody serves.
   def withdraw(file: Path on Linux): Unit = Filing.wipe(file)
 
-  // The address the site is served at, while it is; the project compiled last, whose pages
-  // are the ones served; and the project announced, which is that one for as long as the
-  // site is served.
+  // The port the site was asked to be served on, while it is served (`0` for none of its own,
+  // which is the usual one); the project compiled last, whose pages are the ones served; and
+  // the project announced, with the address it is announced at, which are that project and
+  // the site's address for as long as the site is served.
   @scala.caps.unsafe.untrackedCaptures
-  private var serving: Optional[Text] = Unset
+  private var serving: Optional[Int] = Unset
 
   @scala.caps.unsafe.untrackedCaptures
   private var project: Optional[Text] = Unset
 
   @scala.caps.unsafe.untrackedCaptures
-  private var announced: Optional[Text] = Unset
+  private var announced: Optional[(Text, Text)] = Unset
 
-  // Makes what is announced what is so: the project compiled last, at the address served, and
-  // no other. The daemon holds one project's model, so a project compiled before it is no
-  // longer served, and its announcement is withdrawn.
+  // Makes what is announced what is so: the project compiled last, at the address served now,
+  // and no other. The daemon holds one project's model, so a project compiled before it is no
+  // longer served, and its announcement is withdrawn. An announcement which already says what
+  // is so is left as it is.
   private def settle(): Unit =
-    val current: Optional[Text] = serving.let { _ => project }
+    val current: Optional[(Text, Text)] =
+      serving.let: (port: Int) =>
+        project.let: (root: Text) => (root, address(port))
 
     if announced != current then
-      announced.let(siteFile(_)).let(withdraw(_))
+      announced.let { (root: Text, _: Text) => siteFile(root) }.let(withdraw(_))
       announced = Unset
 
-    serving.let: (address: Text) =>
-      current.let: (root: Text) =>
-        if siteFile(root).lay(false)(announce(_, address)) then announced = root
+      current.let: (root: Text, address: Text) =>
+        if siteFile(root).lay(false)(announce(_, address)) then announced = current
 
-  // The site is served at `address` from now on: what the front-end is told as a serving
-  // of it starts (`WebService`'s `started`).
-  def started(address: Text): Unit = synchronized:
-    serving = address
+  // The site is served from now on, having been asked for on `port`: what the front-end is
+  // told as a serving of it starts (`WebService`'s `started`), before anything is served.
+  def started(port: Int): Unit = synchronized:
+    serving = port
+    awaited = false
     settle()
 
   // The serving has stopped: what the front-end is told once for each serving, as it is
@@ -203,9 +207,41 @@ object Help:
     project = root
     settle()
 
-  // The site's address on `port`, as Fuel says it when it starts serving, without the `/` it
-  // ends in: the machine's hub's, `http://localhost:8090/fuel`, unless a configuration gives
-  // the front-end a port of its own, and then that port's.
+  // Where the site is can change while it is served, and nothing says when it does: a site
+  // with no port of its own is under the hub's origin, whose port is known only once the hub
+  // has said, and is not the usual one where that was taken; and it takes a port of its own
+  // after all where the hub turns out to be one which cannot answer for it. So each serving
+  // has a watch, which asks every so often (`Dashboard.web`). `watch` begins one, before its
+  // serving starts, and gives what it is known by; `watching` settles what is announced, and
+  // is false once the watch has nothing left to do: its serving has stopped, or a later
+  // serving's watch has replaced it.
+  @scala.caps.unsafe.untrackedCaptures
+  private var watch0: Int = 0
+
+  @scala.caps.unsafe.untrackedCaptures
+  private var awaited: Boolean = false
+
+  def watch(): Int = synchronized:
+    watch0 += 1
+    awaited = true
+    watch0
+
+  def watching(watch: Int): Boolean = synchronized:
+    val wanted: Boolean = watch == watch0 && (awaited || serving.present)
+    if wanted then settle()
+    wanted
+
+  // The site's address, having been asked for on `port`, without the `/` it ends in. It is
+  // the address of whatever this daemon's node on the swarm advertises as its `serve` service
+  // now, as a browser on this machine opens it: under the hub's origin
+  // (`http://localhost:8090/fuel`) while the hub answers for the site, which that service says
+  // by having no port; and at the port the service names otherwise, which is the one a
+  // configuration gave it, or one it took because the hub could not answer. Until the node
+  // advertises it, which it does not before the site is served, it is where `port` says it
+  // will be.
   def address(port: Int): Text =
-    val said: Text = Fuel.address(port)
+    val advertised: Optional[Int] =
+      Swarm.of(Fuel.name).let(_.self.services.seek(_.name == t"serve")).or(Unset).let(_.port)
+
+    val said: Text = Fuel.address(advertised.or(port))
     if said.ends(t"/") then said.keep(said.length - 1) else said

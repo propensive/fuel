@@ -744,12 +744,19 @@ the next time it looks.
 Beside it, `pages.ratel` has every entity's page — documented or not — by the same address, as
 its path beneath the site's root (`/api/gossamer.Text~length`). The pages are there only while
 Fuel serves them, so for as long as it does, and no longer, `site.ratel` says where: the
-`address` of the site's root as a browser on the machine opens it, without a final `/`
-(`http://localhost:8090/fuel`, or `http://localhost:<port>` where a `port` is configured), and
+`address` of the site's root as a browser on the machine opens it, without a final `/`, and
 the `pid` of the process serving it, by which a tool tells an announcement a crash left behind
 from a live one. A tool which finds it may link a name to the address followed by the page's
 path. It is the project compiled last whose site is announced, since those are the pages the
 daemon serves, and `fuel serve stop` and `fuel quit` withdraw it.
+
+The address is `http://localhost:8090/fuel` for a site served with no port of its own, which
+the machine's hub answers for at its origin; the origin's port is another while 8090 is taken,
+and the address has that port then. It is `http://localhost:<port>` where a `port` is
+configured or given to `fuel serve`, and also where the hub is one which cannot answer for the
+site, which then takes a free port. Fuel writes the announcement again, within a second or so,
+when the address turns out to be another: a tool should read it when it needs it, and not keep
+what it read.
 
 ### Other formats
 
