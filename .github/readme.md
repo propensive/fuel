@@ -36,14 +36,22 @@ fuel --version     # the version alone
 fuel quit          # stop the daemon, and any server it runs
 ```
 
-A failure of the daemon itself while it carries out a command (running out of memory, say) is
-reported on the standard error, where it was thrown, and the command exits with status 6, apart
-from a compile's own failures (status 4), from a tracker whose issues could not be fetched
-(status 7), from a presentation whose transcript and alignment do not correspond (status 8),
-from an aligner that could not be installed or run (status 9), from a presentation whose
-transcript does not cue its states, each once and in order (status 10), from a presentation
-which could not be recorded (status 11), and from a command line it did not understand
-(status 2).
+A command which did what it was asked exits with status 0. A compile, or a document shown, in
+which a problem was found exits with status 1, a command line fuel did not understand with
+status 2, and a compile in a project with no section of documents with status 3: these, and
+the statuses of `install`, `upgrade`, `serve` and `swarm`, are the same in every Pyrocosm tool.
+A failure of the daemon
+itself while it carries out a command (running out of memory, say) is reported on the standard
+error, with where it was thrown, and the command exits with status 18. Fuel's own are from 32:
+
+| Status | Meaning |
+|---|---|
+| `32` | the document could not be read |
+| `33` | a presentation's transcript and its alignment do not correspond |
+| `34` | the aligner could not be installed or run on the recording |
+| `35` | the transcript does not cue the presentation's states, each once and in order |
+| `36` | the presentation could not be recorded |
+| `37` | the issues of an attached tracker could not be fetched |
 
 Every error, diagnostic and failure fuel reports is named by a bolt code, the scheme of all of
 Propensive's projects: `↯/f.25` to `↯/f.28` are fuel's (its core, API, client and launcher), as
@@ -147,7 +155,7 @@ no file.
 
 When a `classpath` is configured, every Scala fence is also *compiled*, in one warm compiler
 session on that classpath with the configured `scalac-option`s, so a fragment that does not
-typecheck fails the compile (exit status 4). A macro the fragments call is run against that
+typecheck fails the compile (exit status 1). A macro the fragments call is run against that
 classpath, never fuel's own copy of a library it uses (Proscala's `-Zisolated-macros`). Every problem — a fragment that does not typecheck,
 a preamble that is not TEL, a file that cannot be read — is a Pyrocosm diagnostic: `fuel
 compile` prints it as the terminal renders one (`path:line:col: error` and its bolt code, the
@@ -307,7 +315,7 @@ must be given, every state after the first must have an id, and the transcript a
 alignment must correspond: a word the aligner did not know (`<unk>`) stands for any one word,
 but if more than one word in ten is in the one and not the other, the presentation is not
 shown, and the differences are printed as a word diff (`-word` for a word of the transcript not
-spoken, `+word` for one spoken that the transcript lacks), with status 8; fewer differences are
+spoken, `+word` for one spoken that the transcript lacks), with status 33; fewer differences are
 shown the same way, and the presentation goes ahead. `--align` implies `--autoplay`.
 
 A recording is taken to be in English. `--language` says otherwise, as `fuel present <file>
@@ -317,7 +325,7 @@ downloaded the first time it is aligned. It takes a language's code, whose regio
 at — `bg`, `cs`, `de`, `en`, `es`, `fr`, `ha`, `hr`, `pl`, `pt`, `ru`, `sv`, `sw`, `tr` or `uk`,
 the languages written with spaces between their words which MFA has both for — or the name of
 one of MFA's models, for one of its others (`--language english_us_arpa`); a language there is
-no model for fails with status 9. An alignment already made is in whatever language it was made
+no model for fails with status 34. An alignment already made is in whatever language it was made
 in, and `--language` says nothing of it.
 
 MFA is published only as conda-forge packages, so fuel installs it itself the first time a
@@ -332,7 +340,7 @@ presentation is aligned again only when one of them changes; MFA itself takes te
 start and align. If fuel cannot install MFA — there is no micromamba for the platform, or a
 download fails — it says so and prints the three commands to do it by hand (`brew install
 micromamba`, `micromamba create -p ~/.cache/fuel/mfa/env -c conda-forge
-"montreal-forced-aligner>=3.4,<4"`, `mfa model download …`), and exits with status 9. Record in
+"montreal-forced-aligner>=3.4,<4"`, `mfa model download …`), and exits with status 34. Record in
 one take, as WAV or FLAC for choice (MFA's own sox and ffmpeg convert the other formats); a
 whole talk is aligned as one utterance, which MFA manages but is its weakest case, so if it
 finds no alignment fuel tries once more with wider beams.
@@ -500,7 +508,7 @@ macOS or Linux, so that the same browser draws every recording. The `recordBrows
 names another Chrome or Chromium to use instead. The frames are encoded by the ffmpeg of the
 aligner's environment, which is installed there if it has none. A presentation which cannot be
 recorded — the browser or the encoder cannot be installed or fails, or the recording's length
-cannot be read — says why, after its code (`↯/f.27.9`), and exits with status 11.
+cannot be read — says why, after its code (`↯/f.27.9`), and exits with status 36.
 
 ### The transcript
 
@@ -542,7 +550,7 @@ read as any document, its cues' words as any others.
 
 A transcript given must cohere with the presentation, and one which does not is a failure: the
 presentation is not shown, each fault is reported at its line in the file it is in, and the
-command exits with status 10. Every state with an id must be cued, once, and the cues must
+command exits with status 35. Every state with an id must be cued, once, and the cues must
 come in the order the states are shown; a cue must name a state, and be in what is said; and
 no two states may have one id. A state without an id needs no cue — it is stepped to by hand,
 or by the regular schedule — but a presentation timed by `--align` needs an id on every state

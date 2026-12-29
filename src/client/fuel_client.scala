@@ -50,66 +50,27 @@ import sortingAlgorithms.timsort
 import collations.codepointCollation
 import threads.platformThreads
 
-// The exit statuses fuel can terminate with, as objects (soundness#1811), so that the union of
-// an `execute` block's result type documents them in the manpage's EXIT STATUS section.
-object NoDocuments extends Status(3, t"no document directory is configured")
-object NoDocument extends Status(5, t"the document could not be read")
-object CompileFailed extends Status(4, t"a code fragment did not do as its preamble said")
-object DaemonFailed extends Status(6, t"the daemon failed while carrying out the command")
-object Misaligned extends Status(8, t"the transcript and its alignment do not correspond")
-object Unaligned extends Status(9, t"the aligner could not be installed or run on the recording")
-object Incoherent extends Status(10, t"the transcript does not cue the presentation's states, each once and in order")
-object Unrecorded extends Status(11, t"the presentation could not be recorded")
-object SyncFailed extends Status(7, t"the issues of an attached tracker could not be fetched")
+// The exit statuses which are fuel's own, as objects (soundness#1811), so that the union of an
+// `execute` block's result type documents them in the manpage's EXIT STATUS section. They are
+// numbered from 32, the first of a tool's own (`Tool.firstToolStatus`), in the order they are
+// declared. Those every Pyrocosm tool has are `Tool`'s: a compile which found failures is
+// `Tool.Failed`, a project with no documents to compile is `Tool.Missing`, a configuration
+// which is not valid is `Tool.Misconfigured`, and a failure which escaped a command is
+// `Tool.Crashed`, which the backstop (`Fuel.backstop`) ends it with.
+object NoDocument extends Status(32, t"the document could not be read")
+object Misaligned extends Status(33, t"the transcript and its alignment do not correspond")
+object Unaligned extends Status(34, t"the aligner could not be installed or run on the recording")
 
-// What ends an invocation which a failure escaped: an `Error`, such as the daemon running out of
-// memory, which a silent backstop would end with status 2 and no word, as though nothing were
-// wrong. It is reported on the standard error, with where it was thrown, after its code,
-// `↯/f.27.4`, carrying the code of the error which escaped where it has one; and the invocation
-// ends with a status of its own.
-given fuelBackstop: Backstop = new Backstop:
-  def handle(error: Throwable)(using Stdio): Exit =
-    safely:
-      val cause: fulminate.Bolt = error match
-        case error: fulminate.Error => error.bolt
-        case _                      => fulminate.Bolt.Uncoded
+object Incoherent
+extends Status(35, t"the transcript does not cue the presentation's states, each once and in order")
 
-      val label: Text = FuelBolts(FuelBolts.client, FuelBolts.daemon).carrying(cause).label
-      val message: Text = t"the daemon failed while carrying out the command"
-      Err.println(t"fuel: $label $message: ${described(error)}")
-      frames(error).keep(8).each { (frame: Text) => Err.println(t"    at $frame") }
+object Unrecorded extends Status(36, t"the presentation could not be recorded")
+object SyncFailed extends Status(37, t"the issues of an attached tracker could not be fetched")
 
-      // A daemon which has run out of memory is not one to keep: what it holds is whatever
-      // was half-made when it failed, and the next command would fail as this one did, or wait
-      // for ever on a thread which died. It says how its heap is set, and then stops, so that
-      // the next command starts another.
-      if exhausted(error) then
-        val megabytes: Long = Runtime.getRuntime.nn.maxMemory/(1024L*1024L)
-
-        Err.println
-          ( t"fuel: the daemon's heap of ${megabytes.show} MB is exhausted, and it has stopped. " +
-              t"A larger one is set with FUEL_JAVA_OPTIONS, as FUEL_JAVA_OPTIONS=-Xmx12g, and " +
-              t"is the next daemon's" )
-
-        retire()
-
-    DaemonFailed.exit
-
-// Whether a failure is the heap's exhaustion, or was caused by it.
-private[fuel] def exhausted(error: Throwable | Null): Boolean = error match
-  case null                        => false
-  case error: OutOfMemoryError     => true
-  case error: Throwable            => error.getCause != error && exhausted(error.getCause)
-
-// Stops the daemon a moment from now, once the command which failed has said so and ended.
-private def retire(): Unit =
-  val halt: Runnable = () =>
-    try Thread.sleep(500L) catch case _: InterruptedException => ()
-    Runtime.getRuntime.nn.halt(6)
-
-  val thread: Thread = Thread(null, halt, "fuel-retire", 0L)
-  thread.setDaemon(true)
-  thread.start()
+// Every status which is fuel's own, for the suite to check against Pyrocosm's
+// (`Harness.statuses`).
+val statuses: List[Status] =
+  List(NoDocument, Misaligned, Unaligned, Incoherent, Unrecorded, SyncFailed)
 
 // Fuel's user interface, in one namespace: its subcommands, flags and settings.
 object ui:
@@ -273,6 +234,10 @@ val Fuel: Tool =
 // its state files with.
 object Client uses parasite.threads, surveillance.Watcher:
   def run(): Unit =
+    // What ends an invocation which a failure escaped: Pyrocosm's, which reports it on the
+    // standard error and ends with `Tool.Crashed`. Declared before the executive, which takes it.
+    given Backstop = Fuel.backstop
+
     given executive: exoskeleton.executives.CompletionsExecutive =
       caps.unsafe.unsafeAssumePure(executives.completionsExecutive)
 
@@ -635,7 +600,7 @@ private[fuel] def partly(config: Workspace.Config, directory: Text, words: List[
 
 private def compile(config0: Workspace.Config, force: Boolean, directory: Text, words: List[Text])
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | NoDocuments.type | CompileFailed.type | Tool.UsageError.type =
+:   Exit | Tool.Missing.type | Tool.Failed.type | Tool.UsageError.type =
 
   partly(config0, directory, words) match
     case complaint: Text =>
@@ -648,7 +613,7 @@ private def compile(config0: Workspace.Config, force: Boolean, directory: Text, 
 
 private def compile(config: Workspace.Config, force: Boolean)
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | NoDocuments.type | CompileFailed.type =
+:   Exit | Tool.Missing.type | Tool.Failed.type =
 
   if config.documents.nil then
     // What is wrong with the sections the configuration has, if that is why there is none.
@@ -661,7 +626,7 @@ private def compile(config: Workspace.Config, force: Boolean)
       ( t"fuel: add `section <name> <dir>` to .pyrocosm/fuel/config.tel, and a `store <dir>` " +
           t"where a Jiku store holds the documents" )
 
-    NoDocuments
+    Tool.Missing
   else
     // On a terminal the compile runs behind a board: a gauge of the work, and each problem as
     // it is found; the report follows once the board has closed. Where the input or the output
@@ -669,9 +634,9 @@ private def compile(config: Workspace.Config, force: Boolean)
     val board: Optional[Board] = pyrocosm.Boards.board(t"fuel: compile")
     val progress: Progress = Progress(board, width)
 
-    def work(): Exit | CompileFailed.type = compiling(config, force, progress)
+    def work(): Exit | Tool.Failed.type = compiling(config, force, progress)
 
-    val result: Exit | CompileFailed.type =
+    val result: Exit | Tool.Failed.type =
       board.lay(work()): (board: Board) =>
         unsafely:
           supervise:
@@ -726,7 +691,7 @@ private def attached(config: Workspace.Config)
 // The compile itself, its problems and its progress reported as it goes.
 private def compiling(config: Workspace.Config, force: Boolean, progress: Progress)
   ( using Stdio, Environment )
-:   Exit | CompileFailed.type =
+:   Exit | Tool.Failed.type =
 
   import Progress.Phase
 
@@ -1088,7 +1053,7 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
     if config.classpath.nil
     then Out.println(t"fuel: no classpath is configured, so no fragment was compiled")
 
-    val result: Exit | CompileFailed.type = if faulty(progress.problems) then CompileFailed else Exit.Ok
+    val result: Exit | Tool.Failed.type = if faulty(progress.problems) then Tool.Failed else Exit.Ok
     result
 
 // Whether any of a compile's problems is a fault: a warning is reported, but a compile with
@@ -1561,7 +1526,7 @@ private def transcript(directory: Text, operand: Optional[Text], said: Optional[
 
 private def show(config: Workspace.Config, directory: Text, operand: Optional[Text])
   ( using Stdio, Environment )
-:   Exit | Tool.UsageError.type | NoDocument.type | CompileFailed.type =
+:   Exit | Tool.UsageError.type | NoDocument.type | Tool.Failed.type =
 
   operand match
     case operand: Text =>
@@ -1577,7 +1542,7 @@ private def show(config: Workspace.Config, directory: Text, operand: Optional[Te
             Out.println(blank)
             renderer.blocks(doc.problems, width).each: (line: Teletype) => Out.println(line)
 
-          if faulty(doc.problems) then CompileFailed else Exit.Ok
+          if faulty(doc.problems) then Tool.Failed else Exit.Ok
 
         case _ =>
           Out.println(t"fuel: ${unreadable.label} $path could not be read")

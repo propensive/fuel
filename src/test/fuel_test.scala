@@ -7027,13 +7027,11 @@ entry .Channel
 
       . assert(_ == (1, 0, 1, 1))
 
-    suite(m"Exhaustion"):
-      test(m"a heap's exhaustion is told from another failure, and found beneath what it caused"):
-        val heap: Throwable = OutOfMemoryError("Java heap space")
-        val wrapped: Throwable = java.util.concurrent.ExecutionException(RuntimeException(heap))
-        (exhausted(heap), exhausted(wrapped), exhausted(RuntimeException("no")), exhausted(null))
+    suite(m"Exit statuses"):
+      test(m"every status of fuel's own is in 32–99, and no two are the same"):
+        pyrocosm.Harness.statuses(fuel.statuses)
 
-      . assert(_ == (true, true, false, false))
+      . assert(_ == Nil)
 
     suite(m"Bolt codes"):
       // A diagnostic's code, as it is written.
