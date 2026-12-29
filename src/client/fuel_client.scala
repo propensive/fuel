@@ -142,18 +142,6 @@ object ui:
         List('f'),
         "compile everything again, ignoring what the output directory keeps" )
 
-  val Section =
-    Setting[Text]
-      ( t"section",
-        t"a section of documents, its name and its directory, as `guide doc`; beneath it, its " +
-          t"`metadata`, each `overlay` and each `glossary`, within that directory" )
-
-  val Store =
-    Setting[Text]
-      ( t"store",
-        t"the directory a Jiku store is in, whose documents are read in each of its " +
-          t"languages; beneath it, an `at` for each other axis's value, as `at release=1.2.0`" )
-
   val Autoplay =
     Flag[Unit]
       ( "autoplay",
