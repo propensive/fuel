@@ -36,7 +36,7 @@ import soundness.*
 
 import dysasymptotics.linearSize
 import palettes.solarizedDarkGaugePalette
-import pyrocosm.{Block, Hints, Inline, Interface, Live, Panel, TerminalRenderer}
+import pyrocosm.{Block, Hints, Inline, Interface, Live, Manner, Panel, TerminalRenderer}
 import tableStyles.thickTableStyle
 import textMetrics.uniformMetric
 
@@ -72,7 +72,8 @@ object Presenter:
           (transcript, Presentation.cohere(path, presentation, file, transcript))
 
   // The presentation at `path`, read and compiled, as its title and its deck, with what the
-  // compile reported printed at the terminal's width; or the problem, which is printed too.
+  // compile reported printed in the `manner` of the invocation's report, on the standard error;
+  // or the problem, which is printed too.
   // A presentation given a transcript, the Markdown file `said`, which does not cohere with it
   // is a problem, and is not shown.
   // An `autoplay` deck is given a schedule — the times the cues of its states are spoken, from
@@ -82,18 +83,15 @@ object Presenter:
   def prepare
     ( config:   Workspace.Config,
       path:     Text,
-      width:    Int,
       autoplay: Boolean        = false,
       align:    Optional[Text] = Unset,
       said:     Optional[Text] = Unset,
-      language: Optional[Text] = Unset )
+      language: Optional[Text] = Unset,
+      manner:   Manner         = Manner.Rich )
     (using Stdio, Environment)
   :   (Text, Block) | Problem =
 
-    val renderer = TerminalRenderer()
-
-    def print(blocks: List[Block]): Unit =
-      renderer.blocks(blocks, width).each(Out.println(_))
+    def print(blocks: List[Block]): Unit = Fuel.report(blocks, manner, TerminalRenderer())
 
     readText(path).lay[(Text, Block) | Problem](Problem.Unreadable): (text: Text) =>
       Presentation.read(path, text) match
@@ -160,7 +158,7 @@ object Presenter:
   :   Text | Problem =
 
     if !onDisk(file) then
-      Out.println(t"fuel: ${ForcedAlignment.bolt(1).label} $file could not be read")
+      Fuel.complain(ForcedAlignment.bolt(1), t"$file could not be read")
       Problem.Unreadable
     else if !Aligner.isAudio(file) then readText(file).or(Problem.Unreadable)
     else language.lay[Optional[Text]](Aligner.english)(Aligner.model(_)).lay[Text | Problem](unspoken(language)):
@@ -169,10 +167,13 @@ object Presenter:
   // That there is no model for the language a recording is said to be in, with those there
   // are.
   private def unspoken(language: Optional[Text])(using Stdio): Problem =
-    val label: Text = ForcedAlignment.bolt(9).label
     val known: Text = Aligner.languages.map(_(0)).join(t", ")
-    Out.println(t"fuel: $label there is no model to align a recording in `${language.or(t"")}` with")
-    Out.println(t"fuel:   --language takes one of $known, or the name of a model of Montreal Forced Aligner's, as `english_us_arpa`")
+    val wanted: Text = language.or(t"")
+
+    Fuel.complain
+      ( ForcedAlignment.bolt(9), t"there is no model to align a recording in `$wanted` with" )
+
+    Err.println(t"fuel:   --language takes one of $known, or the name of a model of Montreal Forced Aligner's, as `english_us_arpa`")
     Problem.Unaligned
 
   private def aligned(config: Workspace.Config, transcript: Transcript, file: Text, model: Text)
@@ -183,9 +184,9 @@ object Presenter:
       case home: Aligner.Home =>
         Aligner.ensure(home, model) match
           case problem: Text =>
-            val label: Text = ForcedAlignment.bolt(2).label
-            Out.println(t"fuel: $label Montreal Forced Aligner could not be installed: $problem")
-            Aligner.manual(home, model).each { (line: Text) => Out.println(t"fuel: $line") }
+            val message: Text = t"Montreal Forced Aligner could not be installed: $problem"
+            Fuel.complain(ForcedAlignment.bolt(2), message)
+            Aligner.manual(home, model).each { (line: Text) => Err.println(t"fuel: $line") }
             Problem.Unaligned
 
           case _ =>
@@ -198,17 +199,16 @@ object Presenter:
 
             outcome match
               case Aligner.Outcome.Aligned(json, cached) =>
-                if cached then Out.println(t"fuel: using the alignment of $file made before")
+                if cached then Err.println(t"fuel: using the alignment of $file made before")
                 json
 
               case Aligner.Outcome.Failed(message) =>
-                Out.println(t"fuel: ${ForcedAlignment.bolt(3).label} $message")
+                Fuel.complain(ForcedAlignment.bolt(3), message)
                 Problem.Unaligned
 
       case _ =>
-        val label: Text = ForcedAlignment.bolt(4).label
         val message: Text = t"there is no cache directory to install Montreal Forced Aligner in"
-        Out.println(t"fuel: $label $message")
+        Fuel.complain(ForcedAlignment.bolt(4), message)
         Problem.Unaligned
 
   // The deck with its schedule, counted and said: its states' times in the alignment, by the
@@ -231,9 +231,8 @@ object Presenter:
         // Each `Text | …` below is matched `@unchecked`, since the exhaustivity check does not see
         // that a `Text` case covers `Text`.
         def unsaid: Problem =
-          val label: Text = ForcedAlignment.bolt(6).label
           val message: Text = t"no transcript is given with `--transcript`, which timing the presentation by an alignment needs"
-          Out.println(t"fuel: $label $message")
+          Fuel.complain(ForcedAlignment.bolt(6), message)
           Problem.Misaligned
 
         def timed(file: Text, transcript: Transcript): Block | Problem =
@@ -241,8 +240,8 @@ object Presenter:
             case problem: Problem => problem
             case content: Text => (ForcedAlignment.read(content): @unchecked) match
               case problem: Text =>
-                val label: Text = ForcedAlignment.bolt(5).label
-                Out.println(t"fuel: $label $file is not an alignment fuel can read: $problem")
+                val message: Text = t"$file is not an alignment fuel can read: $problem"
+                Fuel.complain(ForcedAlignment.bolt(5), message)
                 Problem.Misaligned
 
               case words: List[ForcedAlignment.Word] @unchecked =>
@@ -251,22 +250,22 @@ object Presenter:
                   // beneath one, which is indented, is not.
                   case ForcedAlignment.Outcome.Failed(code, messages) =>
                     messages.each: (message: Text) =>
-                      if message.starts(t" ") then Out.println(t"fuel: $message")
-                      else Out.println(t"fuel: ${code.label} $message")
+                      if message.starts(t" ") then Err.println(t"fuel: $message")
+                      else Fuel.complain(code, message)
                     Problem.Misaligned
 
                   case ForcedAlignment.Outcome.Timed(schedule, comparison) =>
                     val spoken: Text = words.size.show
-                    Out.println(t"fuel: autoplaying $count steps, timed by $spoken words of $file")
+                    Err.println(t"fuel: autoplaying $count steps, timed by $spoken words of $file")
 
                     if comparison.differing > 0 then
                       val differ: Text = comparison.differing.show
-                      Out.println(t"fuel: the transcript and the alignment differ in $differ words:")
-                      comparison.shown.each { (hunk: Text) => Out.println(t"fuel:   $hunk") }
+                      Err.println(t"fuel: the transcript and the alignment differ in $differ words:")
+                      comparison.shown.each { (hunk: Text) => Err.println(t"fuel:   $hunk") }
 
                     val times: Text = schedule.size.show
                     if schedule.size != steps
-                    then Out.println(t"fuel: the deck has $count steps but its states give $times times")
+                    then Err.println(t"fuel: the deck has $count steps but its states give $times times")
 
                     Presentation.scheduled(deck, schedule)
 
@@ -277,7 +276,7 @@ object Presenter:
           case _ =>
             val decimalizer = Decimalizer(decimalPlaces = 1, exponentThreshold = Unset)
             val seconds: Text = decimalizer.decimalize(interval)
-            Out.println(t"fuel: autoplaying $count steps, one every $seconds s")
+            Err.println(t"fuel: autoplaying $count steps, one every $seconds s")
             Presentation.scheduled(deck, Presentation.regular(steps, interval))
 
       case other =>

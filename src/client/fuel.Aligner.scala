@@ -219,7 +219,7 @@ object Aligner:
     val binary: Optional[Text] = step(t"fetching micromamba"):
       if onDisk(home.micromamba) then Unset else platform match
         case platform: Text =>
-          Out.println(t"fuel: fetching micromamba $micromambaVersion for $platform")
+          Err.println(t"fuel: fetching micromamba $micromambaVersion for $platform")
           val url: Text = micromambaUrl(platform)
 
           safely(url.as[HttpUrl].fetch().receive[Data]).lay(t"$url could not be downloaded"):
@@ -235,7 +235,7 @@ object Aligner:
     val environment: Optional[Text] = binary.or:
       step(t"installing Montreal Forced Aligner"):
         if onDisk(home.mfa) then Unset else
-          Out.println(t"fuel: installing Montreal Forced Aligner into ${home.env} (once; about 2 GB, a few minutes)")
+          Err.println(t"fuel: installing Montreal Forced Aligner into ${home.env} (once; about 2 GB, a few minutes)")
           run(createCommand(home), home) match
             case (0, _)      => Unset
             case (_, output) => t"micromamba could not create the environment:\n${tail(output)}"
@@ -248,7 +248,7 @@ object Aligner:
     environment.or:
       List(t"acoustic", t"dictionary").bind: (kind: Text) =>
         if onDisk(modelFile(kind)) then Nil else
-          Out.println(t"fuel: downloading the $model $kind model")
+          Err.println(t"fuel: downloading the $model $kind model")
           run(downloadCommand(home, kind, model), home) match
             case (0, _)      => Nil
             case (_, output) => List(t"downloading the $kind model: \n${tail(output)}")
@@ -299,14 +299,14 @@ object Aligner:
       run(alignCommand(home, corpus, output, wide, model), home)
 
     val name: Text = audio.cut(t"/").reverse.head.or(audio)
-    Out.println(t"fuel: aligning $name to the transcript with Montreal Forced Aligner ($model)")
+    Err.println(t"fuel: aligning $name to the transcript with Montreal Forced Aligner ($model)")
     val produced: Optional[Path on Linux] = place(t"$output/talk.json")
     def made: Boolean = produced.lay(false)(Filing.exists(_))
 
     val result: (Int, Text) = attempt(false) match
       case (0, text) if made => (0, text)
       case (status, text) =>
-        Out.println(t"fuel: no alignment at the usual beam; trying wider beams")
+        Err.println(t"fuel: no alignment at the usual beam; trying wider beams")
         attempt(true)
 
     result match

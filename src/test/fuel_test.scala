@@ -4590,6 +4590,7 @@ class Counter extends caps.Mutable:
         ( m"progress is the weight done over the weight planned, " +
           m"and a phase may be finished whole" ):
 
+        import environments.javaBaseEnvironment
         import stdios.fileDescriptorStdio
         import termcapDefinitions.basicTermcap
         val progress: Progress = Progress(Unset, 80)
@@ -4607,6 +4608,7 @@ class Counter extends caps.Mutable:
       // A language's reading of two documents is a phase of its own, of a third the weight of
       // their compiling, which is done before it: six of eight, then seven, then all.
       test(m"each language a corpus is read in is a phase, counted by its documents"):
+        import environments.javaBaseEnvironment
         import stdios.fileDescriptorStdio
         import termcapDefinitions.basicTermcap
         val progress: Progress = Progress(Unset, 80)
