@@ -551,7 +551,7 @@ private def sync(config: Workspace.Config, directory: Text, target: Optional[Syn
   ( using Stdio, Environment, WorkingDirectory, Monitor )
 :   Exit | Tool.UsageError.type | SyncFailed.type =
 
-  val cache: Text = Sync.directory(config.root)
+  val cache: Optional[Text] = Sync.directory(config.root)
   val targets: List[Sync.Target] = target.let(List(_)).or(Sync.targets(config.sync, cache))
 
   if targets.nil then
@@ -721,7 +721,7 @@ private def attached(config: Workspace.Config)
   config.badSync.each: (line: Text) =>
     Fuel.complain(tracker(2), t"`sync $line` names no tracker: a target is `github <owner/repo>`")
 
-  val cache: Text = Sync.directory(config.root)
+  val cache: Optional[Text] = Sync.directory(config.root)
   val targets: List[Sync.Target] = Sync.targets(config.sync, cache)
 
   if !targets.nil then
@@ -1227,7 +1227,8 @@ private def glossaries(config: Workspace.Config): (Glossary, List[Block], List[(
   (glossary, problems.reverse + merging, spoken)
 
 // The API model of a project, in the session: its sources compiled and saved beneath the
-// cache (`$XDG_CACHE_HOME/fuel/<project>/classes`, or `~/.cache/fuel/…`), the output and each
+// project's cache (`$XDG_CACHE_HOME/fuel/<project>/classes`, or `~/.cache/fuel/…`; they are
+// not built where the environment names no home for one), the output and each
 // dependency jar walked (a jar once per version, kept by the daemon), the overlays read and
 // merged, and the pages of the project's own documented entities rendered — their examples
 // compiled as a document's are — with every problem found on the way.
@@ -1239,9 +1240,8 @@ private def model(config: Workspace.Config, checker: Checker, progress: Progress
 
   def report(block: Block): Unit = progress.report(block)
 
-  val cache: Text =
-    def classes(cache: Path on Linux): Text = t"${cache.encode}/classes"
-    Fuel.projectCache(config.root).let(classes(_)).or(t"${config.root}/.fuel/classes")
+  val classes: Optional[Text] =
+    Fuel.projectCache(config.root).let: (cache: Path on Linux) => t"${cache.encode}/classes"
 
   // The sources, read; one that cannot be read is a problem and left out.
   val sources: List[(Text, Text)] = config.sources.bind: (directory: Text) =>
@@ -1258,6 +1258,13 @@ private def model(config: Workspace.Config, checker: Checker, progress: Progress
           Nil
 
         readText(file).lay(unreadable): (text: Text) => List((file, text))
+
+  // The sources are built into the project's cache, so without one they are not built, and
+  // have no pages.
+  def unbuilt(): Optional[Text] =
+    Err.println(t"fuel: the project's sources were not built, for want of a cache directory")
+    progress.finish(Phase.Build)
+    Unset
 
   // The packages the sources declare, whose copies in a jar are theirs to shadow.
   val shadowed: List[Text] =
@@ -1299,8 +1306,9 @@ private def model(config: Workspace.Config, checker: Checker, progress: Progress
             report(failed(t"The JDK could not be inspected", error, 4))
             Api.empty
 
-  val built: Boolean =
-    if sources.nil then false else
+  // Where the sources were built, if they were, and without an error.
+  val built: Optional[Text] =
+    if sources.nil then Unset else classes.lay(unbuilt()): (cache: Text) =>
       // A fresh output: what the sources no longer declare must not linger.
       Filing.wipe(unsafely(cache.as[Path on Linux]))
 
@@ -1316,11 +1324,11 @@ private def model(config: Workspace.Config, checker: Checker, progress: Progress
       val errors: Int = notices.filter(_.importance == Compiler.Importance.Error).size
       Out.println(t"fuel: compiled ${sources.size.show} sources (${errors.show} errors)")
       progress.finish(Phase.Build)
-      errors == 0
+      if errors == 0 then cache else Unset
 
   // The project's own output, from the inspector over what the build saved.
-  val own: Api =
-    if !built then Api.empty else Inspection.walk(List(cache), Nil, config.classpath) match
+  val own: Api = built.lay(Api.empty): (cache: Text) =>
+    Inspection.walk(List(cache), Nil, config.classpath) match
       case api: Api => api
 
       case error: Throwable =>

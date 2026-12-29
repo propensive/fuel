@@ -5101,6 +5101,26 @@ entry .Doc   a document
 
       . assert(_ == (Sync.Target.Github(t"propensive", t"fuel"), Unset, Unset, t"github-propensive-fuel"))
 
+      test(m"what was attached where the states were once kept is attached where they now are"):
+        val home: Text = scratch(t"fuel-sync")
+        val state: Sync.State = Sync.State(t"github o/r", Unset, t"2026-11-08T09:00:00Z")
+        writeFile(t"$home/cache/sync/github-o-r.tel", Sync.State.encode(state))
+        writeFile(t"$home/repo/.fuel/sync/github-x-y.tel", Sync.State.encode(state))
+        val before: List[Sync.Target] = Sync.targets(Nil, t"$home/state/sync")
+
+        Sync.adopt
+          ( List(t"$home/none/sync", t"$home/cache/sync", t"$home/repo/.fuel/sync"),
+            t"$home/state/sync" )
+
+        val adopted: List[Sync.Target] = Sync.targets(Nil, t"$home/state/sync")
+
+        // A directory with a state of its own is left as it is.
+        writeFile(t"$home/cache/sync/github-p-q.tel", Sync.State.encode(state))
+        Sync.adopt(List(t"$home/cache/sync"), t"$home/state/sync")
+        (before, adopted, Sync.targets(Nil, t"$home/state/sync").size, Sync.targets(Nil, Unset))
+
+      . assert(_ == (Nil, List(Sync.Target.Github(t"o", t"r")), 1, Nil))
+
       test(m"a page with issues has their numbers after its title and a list of them at its foot"):
         api0(t"sample.Doc").let: (doc: Api.Entity) =>
           val scope: Scope = Scope.of(doc, Nil)

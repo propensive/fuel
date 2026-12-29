@@ -955,10 +955,12 @@ Names resolve as references in prose do, through the configured `imports`, an ex
 to its target; one that resolves to nothing, or to more than one entity, is reported by `fuel
 sync` and by `fuel compile`, and attaches to nothing. On an affected entity's page, the issues
 which remain open are listed after the title by number, each a link to the issue, and at the
-foot with their titles. The attachment, and the issues fetched, are kept in the project's cache,
-so a daemon started afresh shows them from its first `fuel compile`; `fuel sync` alone fetches
-every attached tracker's again, and deleting the tracker's file beneath the cache's `sync`
-directory detaches it.
+foot with their titles. The attachment, and the issues fetched, are kept in the project's
+state, `$XDG_STATE_HOME/fuel/<project>/sync` (`~/.local/state/fuel/…`), so a daemon started
+afresh shows them from its first `fuel compile`; `fuel sync` alone fetches every attached
+tracker's again, and deleting the tracker's file beneath that `sync` directory detaches it.
+What an earlier Fuel kept in the project's cache is read from there once, where the state has
+none. Nothing Fuel keeps for a project is in its repository.
 
 While the dashboard is served, the daemon polls every ten minutes, asking GitHub only for what
 changed since the latest change it saw, with the ETag of its last answer: a poll which finds

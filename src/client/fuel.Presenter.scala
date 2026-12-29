@@ -143,11 +143,10 @@ object Presenter:
                 case problem: Problem => problem
                 case deck: Block      => (title, deck)
 
-  // The project's cache directory, where alignments are kept: beside its `.fuel` directory
-  // where there is no cache directory, as the compiled sources are.
-  private def cache(config: Workspace.Config)(using Environment): Text =
+  // The project's cache directory, where alignments are made and kept; `Unset` where the
+  // environment names no home for one.
+  private def cache(config: Workspace.Config)(using Environment): Optional[Text] =
     Fuel.projectCache(config.root).let { (cache: Path on Linux) => cache.encode }
-    . or(t"${config.root}/.fuel")
 
   // A file given to `--align`: a recording, aligned to the transcript by MFA with the models of
   // the language it is in, English unless one is said (from the cache when it has been before),
@@ -188,7 +187,14 @@ object Presenter:
             Problem.Unaligned
 
           case _ =>
-            Aligner.align(home, file, transcript.text, cache(config), model) match
+            // An alignment is made in the cache, so without one there is none.
+            val nowhere: Aligner.Outcome =
+              Aligner.Outcome.Failed(t"there is no cache directory to align $file in")
+
+            val outcome: Aligner.Outcome = cache(config).lay(nowhere): (cache: Text) =>
+              Aligner.align(home, file, transcript.text, cache, model)
+
+            outcome match
               case Aligner.Outcome.Aligned(json, cached) =>
                 if cached then Out.println(t"fuel: using the alignment of $file made before")
                 json

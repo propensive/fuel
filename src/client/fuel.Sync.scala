@@ -47,7 +47,7 @@ import sortingAlgorithms.timsort
 // `fuel sync github owner/repo` or a `sync github owner/repo` line of the configuration, and
 // synced from then on. What a sync has learned of a target — the ETag and the time of the last
 // change it saw, by which the next poll asks only for what changed, and the open issues — is
-// kept in the project's cache, so that a daemon started afresh shows the issues at once and
+// kept in the project's state, so that a daemon started afresh shows the issues at once and
 // asks the tracker only for what is new.
 object Sync:
   enum Target derives Discernible:
@@ -85,33 +85,64 @@ object Sync:
     def encode(state: State): Text = state.tel.show
     def decode(text: Text): Optional[State] = safely(text.read[Tel].as[State])
 
-  // The project's sync directory: within its cache, or beside its `.fuel/classes` where there
-  // is no cache directory, as the compiled sources are kept.
-  def directory(root: Text)(using Environment): Text =
-    Fuel.projectCache(root).let { (cache: Path on Linux) => t"${cache.encode}/sync" }
-    . or(t"$root/.fuel/sync")
+  // The project's sync directory: within what Fuel keeps for the project which cannot be made
+  // again (`Fuel.projectState`), since a target attached by `fuel sync github` is attached by
+  // its state being there, and nothing else says that it is. It is not in the repository.
+  // `Unset` where the environment names no home for it: nothing is kept then, and each sync
+  // begins from nothing.
+  def directory(root: Text)(using Environment): Optional[Text] =
+    Fuel.projectState(root).let: (state: Path on Linux) =>
+      val directory: Text = t"${state.encode}/sync"
+      adopt(former(root), directory)
+      directory
 
-  def file(directory: Text, target: Target): Text = t"$directory/${target.slug}.tel"
+  // Where the states were kept before they were the project's state: within its cache, and,
+  // where there was no cache directory, in a `.fuel` directory of the repository.
+  private def former(root: Text)(using Environment): List[Text] =
+    val cached: List[Text] = Fuel.projectCache(root).lay(Nil: List[Text]):
+      (cache: Path on Linux) => List(t"${cache.encode}/sync")
 
-  def load(file: Text): Optional[State] =
-    safely(file.as[Path on Linux]).let(Filing.text(_)).let(State.decode(_))
+    cached + List(t"$root/.fuel/sync")
 
-  // Kept whole, its directory made if there is none; a state which cannot be kept is fetched
-  // again by the next poll.
-  def save(file: Text, state: State): Unit =
-    safely(file.as[Path on Linux]).let(Filing.replace(_, State.encode(state)))
+  // The states a directory keeps, each a file.
+  private def kept(directory: Text): List[Text] =
+    safely(directory.as[Path on Linux].children.to[List].map(_.encode)).or(Nil)
+    . filter(_.ends(t".tel"))
+
+  // The states of the first of the `former` directories which has any, copied into a sync
+  // directory which has none: what was attached before the directory moved is attached still.
+  // Once it has a state of its own, the former ones are never read again.
+  private[fuel] def adopt(former: List[Text], directory: Text): Unit =
+    if kept(directory).nil then
+      former.map(kept(_)).filter(!_.nil).head.let: (files: List[Text]) =>
+        files.each: (file: Text) =>
+          val name: Text = file.cut(t"/").reverse.head.or(file)
+
+          safely(file.as[Path on Linux]).let(Filing.text(_)).let: (text: Text) =>
+            safely(t"$directory/$name".as[Path on Linux]).let(Filing.replace(_, text))
+
+  def file(directory: Optional[Text], target: Target): Optional[Text] =
+    directory.let: (directory: Text) => t"$directory/${target.slug}.tel"
+
+  def load(file: Optional[Text]): Optional[State] =
+    file.let { (file: Text) => safely(file.as[Path on Linux]) }.let(Filing.text(_))
+    . let(State.decode(_))
+
+  // Kept whole, its directory made if there is none; a state which cannot be kept, or which
+  // there is nowhere to keep, is fetched again by the next poll.
+  def save(file: Optional[Text], state: State): Unit =
+    val path: Optional[Path on Linux] = file.let: (file: Text) => safely(file.as[Path on Linux])
+    path.let(Filing.replace(_, State.encode(state)))
     ()
 
   // The targets attached: the configuration's, and those synced before, whose state is kept.
-  def targets(configured: List[Target], directory: Text): List[Target] =
-    val files: List[Text] =
-      safely(directory.as[Path on Linux].children.to[List].map(_.encode)).or(Nil)
-      . filter(_.ends(t".tel"))
+  def targets(configured: List[Target], directory: Optional[Text]): List[Target] =
+    val files: List[Text] = directory.lay(Nil: List[Text])(kept(_))
 
-    val kept: List[Target] = files.bind: (file: Text) =>
+    val attached: List[Target] = files.bind: (file: Text) =>
       load(file).let(_.target).let { text => Target.parse(text.cut(t" ")) }.lay(Nil)(List(_))
 
-    (configured + kept).distinct
+    (configured + attached).distinct
 
   // The state after a fetch: each issue fetched replaces the one of its number, or is dropped
   // when it is closed; `since` moves to the latest change seen (the tracker's timestamps are
@@ -131,8 +162,8 @@ object Sync:
   case class Fetched(state: State, changed: Optional[Int], failure: Optional[Text])
 
   // A target polled from its kept state (or from nothing), what changed merged and kept.
-  def fetch(target: Target, directory: Text, token: Optional[Text]): Fetched =
-    val path: Text = file(directory, target)
+  def fetch(target: Target, directory: Optional[Text], token: Optional[Text]): Fetched =
+    val path: Optional[Text] = file(directory, target)
     val before: State = load(path).or(State(target.text))
 
     GitHubIssues.poll(target, token, before) match
@@ -151,7 +182,7 @@ object Sync:
 
   // One poll of every attached target, from the state the daemon holds: what changed is merged,
   // kept and published; a poll which fails leaves the last good state, with its failure noted.
-  def refresh(directory: Text, token: Optional[Text]): Unit =
+  def refresh(directory: Optional[Text], token: Optional[Text]): Unit =
     val polled: List[State] = Server.syncs.map: (state: State) =>
       Target.parse(state.target.cut(t" ")).lay(state): (target: Target) =>
         GitHubIssues.poll(target, token, state) match
@@ -174,7 +205,7 @@ object Sync:
   // The daemon's refresher, started once: every ten minutes, while the dashboard is served, the
   // attached targets are polled, which asks the tracker only for what changed since the last
   // time, and costs nothing of its rate limit when nothing has.
-  def watch(directory: Text, token: Optional[Text])(using Monitor): Unit =
+  def watch(directory: Optional[Text], token: Optional[Text])(using Monitor): Unit =
     if watching.replace(false, true) then
       async:
         while true do
