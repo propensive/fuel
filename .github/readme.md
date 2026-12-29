@@ -42,7 +42,9 @@ status 2, a compile in a project with no section of documents with status 3, and
 whose configuration is not valid with status 17: these, and the statuses of `install`,
 `upgrade`, `serve` and `swarm`, are the same in every Pyrocosm tool. A failure of the daemon
 itself while it carries out a command (running out of memory, say) is reported on the standard
-error, with where it was thrown, and the command exits with status 18. Fuel's own are from 32:
+error, with where it was thrown, and the command exits with status 18. A compile whose board
+was left (Escape or Ctrl+D) before it was done exits with status 130, as an interrupted
+command does. Fuel's own are from 32:
 
 | Status | Meaning |
 |---|---|
@@ -63,6 +65,14 @@ carries another names the error reported on account of it: a glossary's fault th
 finds, `↯/f.25.4.1/s.…`, carries the TEL error's own code. The record of what every code means
 is `bolt.tel` in
 [propensive/pyrocosm](https://github.com/propensive/pyrocosm).
+
+What a command was asked for is printed on the standard output, and what is wrong — every
+problem of a compile, of a document shown, of a presentation or its transcript — on the
+standard error, as its progress is. A reader at a terminal sees each problem at its place,
+with its excerpt; where the standard output is not a terminal, or an agent runs the command,
+or `fuel compile --terse` (`-t`) asks, each is one line, as
+`doc/guide.md:12:5: error: ↯/f.25.1.2 what is wrong`, and under `GITHUB_ACTIONS=true` each
+is an annotation for the workflow besides. It is the report every Pyrocosm tool prints.
 
 `fuel compile` reads every `*.md` in each configured section's directory, parses it as
 CommonMark, and converts it to Pyrocosm blocks: a fenced block whose info string is `scala` or

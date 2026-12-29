@@ -40,7 +40,6 @@ import soundness.{Compilation as _, Query as _, *}
 import dysasymptotics.linearSize
 import interpreters.posixInterpreter
 import probates.cancelProbate
-import pyrocosm.Boards.{show as showBoard}
 import pyrocosm.Tool
 import pyrocosm.standardRendering.given
 
@@ -500,7 +499,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         type Outcome =
           Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type |
-            Tool.UsageError.type
+            Tool.UsageError.type | Tool.Aborted.type
 
         if !strays.nil then Fuel.misuse(ui.synopsis.compile, strays): Outcome
         else compile(config, force, terse, directory, paths, ui.Spoken.value, wanting)
@@ -649,6 +648,11 @@ private[fuel] def partly
     val within: Workspace.Config = if paths.nil then config else config.copy(only = paths)
     if named.nil then within else within.speaking(named)
 
+// What a compile ends with, where its command line was understood: `Tool.Aborted` where its
+// board was left before it was done.
+private type Compiled =
+  Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type | Tool.Aborted.type
+
 private def compile
   ( config0:   Workspace.Config,
     force:     Boolean,
@@ -658,7 +662,7 @@ private def compile
     language:  Optional[Text],
     wanting:   Boolean )
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type | Tool.UsageError.type =
+:   Compiled | Tool.UsageError.type =
 
   partly(config0, directory, paths, language, wanting) match
     case complaint: Text =>
@@ -671,7 +675,7 @@ private def compile
 
 private def compile(config: Workspace.Config, force: Boolean, terse: Boolean)
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type =
+:   Compiled =
 
   if config.documents.nil then
     // What is wrong with the sections the configuration has, if that is why there is none.
@@ -694,25 +698,22 @@ private def compile(config: Workspace.Config, force: Boolean, terse: Boolean)
     val board: Optional[Board] = pyrocosm.Boards.board(t"fuel: compile", manner)
     val progress: Progress = Progress(board, width, manner)
 
-    def work(): Exit | Tool.Failed.type = compiling(config, force, progress)
-
+    // A terminal which cannot be made into a screen costs the board, and never the compile,
+    // which is run once either way (`Boards.showing`).
     val result: Exit | Tool.Failed.type =
-      board.lay(work()): (board: Board) =>
-        unsafely:
-          supervise:
-            recover:
-              case Terminal.Error() => work()
+      pyrocosm.Boards.showing(board)(compiling(config, force, progress))
 
-            . protect(board.showBoard()(work()))
-
-    if board.let(_.aborted).or(false) then Err.println(t"fuel: the compile was abandoned")
+    // A board which was left before the compile was done is a compile which was interrupted,
+    // whatever it had made of itself by then.
+    val left: Boolean = board.lay(false)(_.aborted)
+    if left then Err.println(t"fuel: the compile was abandoned")
 
     // Every diagnostic, rendered as the terminal renders them: at its place, with its excerpt —
     // unless each was printed as it was found. Either way it is on the standard error.
     if !progress.streamed then Fuel.report(progress.problems, manner, TerminalRenderer())
 
     attached(config)
-    result
+    if left then Tool.Aborted else result
 
 // The attached trackers' issues, indexed against the API just compiled and published to its
 // pages: from the state kept for each, or fetched now for a target attached by the
