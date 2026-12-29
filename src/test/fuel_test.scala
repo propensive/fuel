@@ -6771,6 +6771,31 @@ entry .Channel
 
       . assert(_ == List((t"section.tel", 2, Tone.Failure)))
 
+      // TEL places the fault at what holds the member, so the wording names that, as the
+      // configuration's does.
+      test(m"a member said twice, which is said once, is worded as the configuration's is"):
+        def worded(faults: List[Block]): List[Text] = faults.map:
+          case Block.Diagnostic(_, _, Block.Paragraph(inlines) :: _, _, _, _) =>
+            Blocks.plain(inlines)
+
+          case _ =>
+            t""
+
+        val section: List[Text] =
+          SectionFile.read(t"section.tel", t"tel 1.0\n\ntitle  One\ntitle  Two\n") match
+            case (_, faults) => worded(faults)
+            case _           => Nil
+
+        val glossary: Text =
+          t"tel 1.0\n\ndefine library\n  definition  One.\n  definition  Two.\n"
+
+        (section, worded(Glossary.faults(t"glossary.tel", glossary)))
+
+      . assert:
+          _ ==
+            ( List(t"A section's file says more than once what it says once."),
+              List(t"A `define` says more than once what it says once.") )
+
       test(m"Fuel's words are said in the language read, a variant as its language, else English"):
         def said(tongue: Optional[Text]): Text =
           given Locale[pyrocosm.Tongue.Chrome] =

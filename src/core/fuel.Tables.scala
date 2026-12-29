@@ -134,8 +134,11 @@ object Tables:
       case Reason.RequiredMemberAbsent =>
         if last == t"title" then t"This column has no `title`." else t"This needs a `$last`."
 
+      // TEL says where such a fault is, which is what holds the member, and not which member
+      // it is: a table itself, for one of its own.
       case Reason.NonRepeatableTooMany =>
-        t"This says `$last` more than once."
+        if last == t"" then t"A table says more than once what it says once."
+        else t"A `$last` says more than once what it says once."
 
       case Reason.MembersNonContiguous =>
         t"A table's `column`s come together, and its `row`s together, without one among the others."

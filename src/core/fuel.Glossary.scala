@@ -133,8 +133,11 @@ object Glossary:
         t"This has more values than it takes: a value with spaces in it follows two spaces, " +
           t"as `keyword  policy import`."
 
+      // TEL says where such a fault is, which is what holds the member, and not which member
+      // it is: a glossary itself, for one of its own.
       case Reason.NonRepeatableTooMany =>
-        t"This says `$last` more than once."
+        if last == t"" then t"A glossary says more than once what it says once."
+        else t"A `$last` says more than once what it says once."
 
       case _ =>
         error.message.text
