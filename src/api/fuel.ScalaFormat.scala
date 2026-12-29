@@ -45,7 +45,7 @@ import pyrocosm.{Block, Figure, Inline, Language, Token}
 // brings it: the companion, an import, a given) and the givens of it and for it.
 object ScalaFormat extends Format:
   def id: Text = t"scala"
-  def title: Phrases.Phrase = Phrases.api
+  def title: pyrocosm.Tongue.Phrase = Phrases.api
   def language: Language = Language.Scala
   def noun: Text = t"package"
 
@@ -84,7 +84,7 @@ object ScalaFormat extends Format:
   override def decorate(api: Api): Api = Applicables.decorate(api)
 
   override def sections(page: ApiPages.Context): List[Block] =
-    given Locale[Phrases.Spoken] = page.locale
+    given Locale[pyrocosm.Tongue.Chrome] = page.locale
     import page.{api, entity, scope}
 
     def row(member: Api.Entity, d: Api.Declaration, anchored: Boolean): Block.Row =
@@ -141,7 +141,7 @@ object ScalaFormat extends Format:
     else definition + template + overloads
 
   override def applicable(page: ApiPages.Context): List[Block] =
-    given Locale[Phrases.Spoken] = page.locale
+    given Locale[pyrocosm.Tongue.Chrome] = page.locale
     import page.{api, entity, scope, link}
 
     def row(member: Api.Entity, d: Api.Declaration, anchored: Boolean): Block.Row =

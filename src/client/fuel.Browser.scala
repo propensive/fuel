@@ -129,7 +129,7 @@ object Browser:
   def ensure(home: Home)(using Stdio): Optional[Text] =
     if onDisk(home.binary) then Unset else platform match
       case platform: Text =>
-        Out.println(t"fuel: fetching Chrome's headless shell $version for $platform (once; about 100 MB)")
+        Err.println(t"fuel: fetching Chrome's headless shell $version for $platform (once; about 100 MB)")
         val url: Text = archiveUrl(platform)
 
         safely(url.as[HttpUrl].fetch().receive[Data]).lay(t"$url could not be downloaded"):

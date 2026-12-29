@@ -115,17 +115,6 @@ object Recorder:
 
   case class Failure(variant: Int, message: Text)
 
-  // A port nothing listens on, which the deck is served on for the browser alone: asked of
-  // the system, and given back to be used.
-  def port(): Int =
-    safely:
-      val socket: java.net.ServerSocket = java.net.ServerSocket(0)
-      val port: Int = socket.getLocalPort
-      socket.close()
-      port
-
-    . or(Presenter.port + 1)
-
   // The script which owns the page's clock, run before any of the page's own: time is what
   // `advance` last said, so a timer is run, and an animation frame given, only as the clock is
   // moved past it; and each animation of the page's — a transition, a CSS animation or one of
@@ -279,7 +268,7 @@ object Recorder:
   // is there; else what went wrong.
   def ensure(home: Aligner.Home)(using Stdio, Environment): Optional[Text] =
     if onDisk(ffmpeg(home)) then Unset else
-      Out.println(t"fuel: installing ffmpeg into ${home.env} (once)")
+      Err.println(t"fuel: installing ffmpeg into ${home.env} (once)")
 
       Aligner.run(installCommand(home), home) match
         case (0, _) if onDisk(ffmpeg(home)) => Unset
@@ -386,7 +375,7 @@ object Recorder:
     val total: Int = frames(seconds, rate)
     val name: Text = output.cut(t"/").reverse.head.or(output)
     val shape: Text = t"${size.width.show}×${size.height.show}"
-    Out.println(t"fuel: recording $name: ${clocked(seconds)} as ${total.show} frames, $shape at ${rate.show} a second")
+    Err.println(t"fuel: recording $name: ${clocked(seconds)} as ${total.show} frames, $shape at ${rate.show} a second")
 
     val started: Optional[java.lang.Process] = safely:
       val builder: java.lang.ProcessBuilder =
@@ -431,7 +420,7 @@ object Recorder:
 
             if tenth > frame*10/total && tenth < 10 then
               val at: Text = clocked(time(frame, rate)/1000.0)
-              Out.println(t"fuel:   ${(tenth*10).show}% — $at of ${clocked(seconds)}")
+              Err.println(t"fuel:   ${(tenth*10).show}% — $at of ${clocked(seconds)}")
 
             if moved == t"true" then taken += 1
             last = picture
@@ -440,6 +429,6 @@ object Recorder:
       safely(sink.close())
 
       failure.or:
-        Out.println(t"fuel: ${taken.show} of the frames were taken afresh; finishing the encoding")
+        Err.println(t"fuel: ${taken.show} of the frames were taken afresh; finishing the encoding")
         val status: Optional[Int] = safely(encoder.waitFor())
         if status == 0 then Unset else Failure(6, t"ffmpeg could not encode $name:\n$said")

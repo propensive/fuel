@@ -53,11 +53,11 @@ object Dashboard:
   def searchPage
     ( text:   Text,
       apis:   Apis                   = Server.apis,
-      locale: Locale[Phrases.Spoken] = Phrases.english,
+      locale: Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.english,
       terms:  Glossary               = Server.terms )
   :   List[Block] =
 
-    given Locale[Phrases.Spoken] = locale
+    given Locale[pyrocosm.Tongue.Chrome] = locale
     val api: Api = apis.primary
     val scope: Scope = Scope.document(Server.imports, Server.standard)
 
@@ -76,12 +76,17 @@ object Dashboard:
   // Served until `stop`, as every tool's web front-end is (`WebService`): every tab has a
   // session of its own, since every page has a URL of its own, and the ticker drives each a
   // few times a second for as long as the front-end runs, which is what notices a new compile.
-  // For as long as it is served, the site is announced to the other tools on the machine
-  // (`Help.announcing`).
-  val web: Tool.Web = fuel.Help.announcing:
-    WebService.attending(): (audience: Audience) =>
-      val dashboard = Dashboard(audience)
-      WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
+  // For as long as it is served, the site is announced to the other tools on the machine:
+  // from when a serving starts, however it comes to — a configuration's `serve` or the
+  // command — until it is stopped or ends, which the front-end says once for each.
+  val web: Tool.Web =
+    WebService.attending
+      ( started = (port: Int) => fuel.Help.started(fuel.Help.address(port)),
+        stopped = () => fuel.Help.stopped() ):
+
+      (audience: Audience) =>
+        val dashboard = Dashboard(audience)
+        WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
 
   // The URL of a document: its section and its path, each segment encoded.
   def docUrl(section: Text, path: Text): Text = Doc.url(section, path)
@@ -89,7 +94,7 @@ object Dashboard:
   // A page rendered when asked for — a dependency's, or one the compile did not render — with
   // its examples highlighted alone, which takes no compiler session: each is parsed in a
   // context of its own, on the thread which asks, so a reader does not wait for a compile.
-  private def render(entity: Api.Entity, apis: Apis, locale: Locale[Phrases.Spoken])
+  private def render(entity: Api.Entity, apis: Apis, locale: Locale[pyrocosm.Tongue.Chrome])
   :   List[Block] =
 
     val api: Api = apis.of(entity)
@@ -116,22 +121,16 @@ final class Dashboard(audience: Audience = Audience()):
   private def corpus: Optional[Corpus] = Server.corpus(tongue)
   private def apis: Apis = Server.apis(tongue)
 
-  // The locale Fuel's own words are said in: the language read, where it is one the reader
-  // would have and Fuel has words for it, else the first of the reader's it has — the
-  // documents being read in a language the reader did not ask for only because they are in
-  // none they did. Pyrocosm's own words are chosen the same way (`Audience.locale`).
-  private given locale: Locale[Phrases.Spoken] =
-    val wanted: List[Text] = tongue.lay(audience.languages): (read: Text) =>
-      if pyrocosm.Tongue.choose(audience.languages, List(read)).present
-      then read :: audience.languages
-      else audience.languages + List(read)
-
-    Phrases.locale(pyrocosm.Tongue.choose(wanted, Phrases.spoken))
+  // The locale Fuel's own words are said in, which is the one Pyrocosm's own are
+  // (`Audience#locale`): the language read, where it is one the reader would have and there
+  // are words for it, else the first of the reader's there are — the documents being read in
+  // a language the reader did not ask for only because they are in none they did.
+  private given locale: Locale[pyrocosm.Tongue.Chrome] = audience.locale(tongue)
 
   // Whether the pages the compile rendered say Fuel's words as this tab does: they are
   // rendered in the language the documents are written in.
   private val rendered: Boolean =
-    Phrases.locale(languages.head).language == locale.language
+    pyrocosm.Tongue.locale(languages.head.lay(Nil)(List(_))).language == locale.language
 
   // What a tab is looking at: a document, by its section and path, or an entity, by its
   // address.
@@ -149,9 +148,6 @@ final class Dashboard(audience: Audience = Audience()):
   @scala.caps.unsafe.untrackedCaptures
   @volatile
   private var shown: Long = -1L
-
-  @scala.caps.unsafe.untrackedCaptures
-  private var lastNavigation: List[Block] = Nil
 
   val navigation: Live[Sequence[Block]] = Live(Sequence())
 
@@ -292,12 +288,9 @@ final class Dashboard(audience: Audience = Audience()):
       show()
       refresh()
 
+  // The navigation is sent only where it has changed (`Live#settle`).
   private def refresh(): Unit = synchronized:
-    val navigation0 = navigationBlocks()
-
-    if navigation0 != lastNavigation then
-      lastNavigation = navigation0
-      navigation() = navigation0.to[Sequence]
+    navigation.settle(navigationBlocks().to[Sequence])
 
   // The selected page, shown now, unless it is a search, which is shown when it is done.
   private def show(): Unit = synchronized:
@@ -358,20 +351,20 @@ final class Dashboard(audience: Audience = Audience()):
           val children: List[Block.TreeNode] =
             section.docs.map: (doc: Doc) =>
               val current: Boolean = selected == Target.Document(section.name, doc.path)
-              val tone: Optional[Tone] = if current then Tone.Accent else Unset
               val url: Text = Dashboard.docUrl(section.name, doc.path)
               val destination: Inline.Destination = Inline.Destination.Local(url)
-              Block.TreeNode(Inline.text(doc.title), Nil, tone, Unset, Unset, destination)
+              val label: List[Inline] = Inline.text(doc.title)
+              Block.TreeNode(label, Nil, Unset, Unset, Unset, destination, current)
 
           Block.TreeNode(Inline.text(section.shown), children, Unset, Unset, true)
 
       // The glossary, after the sections, when there is one.
       val glossary: List[Block.TreeNode] =
         if Server.glossary(tongue).nil then Nil else
-          val tone: Optional[Tone] = if selected == Target.Glossary() then Tone.Accent else Unset
+          val current: Boolean = selected == Target.Glossary()
           val destination: Inline.Destination = Inline.Destination.Local(t"/glossary")
           val label: List[Inline] = Inline.text(Phrases.glossary())
-          List(Block.TreeNode(label, Nil, tone, Unset, Unset, destination))
+          List(Block.TreeNode(label, Nil, Unset, Unset, Unset, destination, current))
 
       val current: Optional[Api.Entity] = selected match
         case Target.Entity(address) => apis.entity(address)

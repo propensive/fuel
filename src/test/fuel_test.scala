@@ -4462,8 +4462,10 @@ class Counter extends caps.Mutable:
         test(m"the page of a search says how many it found, and that it shows the first of them"):
           // What the page's paragraphs say, as text: a list no longer writes its elements as
           // a string, so the page is read and not printed.
+          val english: Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.english
+
           val said: List[Inline] =
-            fuel.Dashboard.searchPage(t"def", Apis.of(full), Phrases.english, Glossary.none).bind:
+            fuel.Dashboard.searchPage(t"def", Apis.of(full), english, Glossary.none).bind:
               case Block.Paragraph(content) => content
               case _                        => Nil
 
@@ -4590,6 +4592,7 @@ class Counter extends caps.Mutable:
         ( m"progress is the weight done over the weight planned, " +
           m"and a phase may be finished whole" ):
 
+        import environments.javaBaseEnvironment
         import stdios.fileDescriptorStdio
         import termcapDefinitions.basicTermcap
         val progress: Progress = Progress(Unset, 80)
@@ -4607,6 +4610,7 @@ class Counter extends caps.Mutable:
       // A language's reading of two documents is a phase of its own, of a third the weight of
       // their compiling, which is done before it: six of eight, then seven, then all.
       test(m"each language a corpus is read in is a phase, counted by its documents"):
+        import environments.javaBaseEnvironment
         import stdios.fileDescriptorStdio
         import termcapDefinitions.basicTermcap
         val progress: Progress = Progress(Unset, 80)
@@ -5929,7 +5933,7 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
 
       object Commands extends Format:
         def id: Text = t"toy"
-        def title: Phrases.Phrase =
+        def title: pyrocosm.Tongue.Phrase =
           import pyrocosm.Tongue.{en, fr, de, es, it, pt, pl, ru, zh, ja, tr, ko}
 
           en(t"Commands") | fr(t"Commandes") | de(t"Befehle") | es(t"Comandos") |
@@ -6467,14 +6471,13 @@ entry .Channel
             fuel.Help.pagesFile(one).let(page(_, t"sample.Quiet"))
 
           val unserved: Optional[Text] = told(one)
-          val number: Long = fuel.Help.started(t"http://localhost:8090/fuel")
+          fuel.Help.started(t"http://localhost:8090/fuel")
           val served: Optional[Text] = told(one)
           fuel.Help.publish(two)
           val moved: (Optional[Text], Optional[Text]) = (told(one), told(two))
-          val again: Long = fuel.Help.started(t"http://localhost:8060")
-          fuel.Help.stopped(number)
+          fuel.Help.started(t"http://localhost:8060")
           val kept: Optional[Text] = told(two)
-          fuel.Help.stopped(again)
+          fuel.Help.stopped()
           (published, found, unserved, served, moved, kept, told(two))
         finally
           fuel.Help.stopped()
@@ -6768,9 +6771,36 @@ entry .Channel
 
       . assert(_ == List((t"section.tel", 2, Tone.Failure)))
 
+      // TEL places the fault at what holds the member, so the wording names that, as the
+      // configuration's does.
+      test(m"a member said twice, which is said once, is worded as the configuration's is"):
+        def worded(faults: List[Block]): List[Text] = faults.map:
+          case Block.Diagnostic(_, _, Block.Paragraph(inlines) :: _, _, _, _) =>
+            Blocks.plain(inlines)
+
+          case _ =>
+            t""
+
+        val section: List[Text] =
+          SectionFile.read(t"section.tel", t"tel 1.0\n\ntitle  One\ntitle  Two\n") match
+            case (_, faults) => worded(faults)
+            case _           => Nil
+
+        val glossary: Text =
+          t"tel 1.0\n\ndefine library\n  definition  One.\n  definition  Two.\n"
+
+        (section, worded(Glossary.faults(t"glossary.tel", glossary)))
+
+      . assert:
+          _ ==
+            ( List(t"A section's file says more than once what it says once."),
+              List(t"A `define` says more than once what it says once.") )
+
       test(m"Fuel's words are said in the language read, a variant as its language, else English"):
         def said(tongue: Optional[Text]): Text =
-          given Locale[Phrases.Spoken] = Phrases.locale(tongue)
+          given Locale[pyrocosm.Tongue.Chrome] =
+            pyrocosm.Tongue.locale(tongue.lay(Nil)(List(_)))
+
           Phrases.seeAlso()
 
         ( said(t"fr-CA"), said(t"de"), said(t"es"), said(t"pt-BR"), said(t"ko"), said(t"nl"),
@@ -6780,11 +6810,6 @@ entry .Channel
           _ ==
             ( t"Voir aussi", t"Siehe auch", t"Véase también", t"Veja também", t"함께 보기",
               t"See also", t"See also" )
-
-      test(m"Fuel has words in every language Pyrocosm's interface is in"):
-        (Phrases.spoken.stdlib.size, pyrocosm.Tongue.chrome.all(Phrases.spoken.has(_)))
-
-      . assert(_ == (13, true))
 
       val terms: Text =
         t"tel 1.0\n\ndefine library\n  link /doc/guide/libraries.md\n  keyword lib\n  definition\n      A collection of code.\n\n      Other programs use it.\n\ndefine interface\n  definition  A shared boundary.\n\ndefine apple\n  definition\n      A fruit.\n"
@@ -6839,12 +6864,13 @@ entry .Channel
               t"[apple]: glossary:apple" )
 
       test(m"each language's glossary page is in the order of its dictionary"):
-        def order(glossary: Glossary, locale: Locale[Phrases.Spoken]): List[Text] =
+        def order(glossary: Glossary, locale: Locale[pyrocosm.Tongue.Chrome]): List[Text] =
           glossary.page(Linker.none, locale).bind:
             case Block.Heading(2, _, id) => id.let(List(_)).or(Nil)
             case _                       => Nil
 
-        (order(defined, Phrases.english), order(glossaire, Phrases.locale(t"fr")))
+        val french: Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.locale(List(t"fr"))
+        (order(defined, pyrocosm.Tongue.english), order(glossaire, french))
 
       . assert(_ == (List(t"apple", t"interface", t"library"), List(t"library", t"apple", t"interface")))
 
@@ -7229,15 +7255,15 @@ entry .Channel
       . assert(_ == List(true, true, true, true, true))
 
       test(m"a page's navigation marks the page, and opens the way to it"):
-        def marks(nodes: List[Block.TreeNode]): List[(Optional[Tone], Optional[Boolean])] =
+        def marks(nodes: List[Block.TreeNode]): List[(Boolean, Optional[Boolean])] =
           nodes.bind: (node: Block.TreeNode) =>
-            val mark: (Optional[Tone], Optional[Boolean]) = (node.tone, node.open)
-            val here: Boolean = node.tone == Tone.Accent || node.open == true
+            val mark: (Boolean, Optional[Boolean]) = (node.selected, node.open)
+            val here: Boolean = node.selected || node.open == true
             (if here then List(mark) else Nil) + marks(node.children)
 
         marks(roots(api0, t"sample.Doc"))
 
-      . assert(_ == List((Unset, true), (Tone.Accent, Unset)))
+      . assert(_ == List((false, true), (true, Unset)))
 
       test(m"a dependency's tree unfolds on the way to its page, and is closed otherwise"):
         def open(current: Optional[Text]): Optional[Boolean] =

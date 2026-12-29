@@ -35,7 +35,7 @@ package fuel
 import soundness.*
 
 import pyrocosm.standardRendering.given
-import pyrocosm.{Block, Board, Boards}
+import pyrocosm.{Block, Board, Boards, Manner}
 
 // What a compile has done against what it has to do, and where its problems go. The work is
 // counted in units of fixed weight — a dependency jar walked, the sources built, their output
@@ -44,9 +44,9 @@ import pyrocosm.{Block, Board, Boards}
 // counted so that the gauge moves while a language is read), the links checked — and
 // the gauge is the weight done over the weight planned, the caption the phase in hand; a count
 // not known until a phase begins (the pages, until the API is built) is guessed until it is.
-// A problem goes to the board as it is found, where there is one, or straight to the terminal,
-// so that it is seen at once either way; and every problem is kept, for the report once the
-// board has closed.
+// A problem goes to the board as it is found, where there is one, or straight to the standard
+// error in the `manner` of the compile's report, so that it is seen at once either way; and
+// every problem is kept, for the report once the board has closed.
 object Progress:
   enum Phase derives Discernible:
     case Jars, Build, Inspect, Overlays, Pages, Documents, Links
@@ -72,11 +72,13 @@ object Progress:
       case Links     => t"Checking the links"
       case Reading(tongue) => t"Reading the documents in $tongue"
 
-final class Progress(board: Optional[Board], width: Int)(using Stdio):
+final class Progress(board: Optional[Board], width: Int, manner: Manner = Manner.Rich)
+  ( using Stdio, Environment ):
+
   import Progress.Phase
 
   private val gauge: pyrocosm.Progress[Phase] = pyrocosm.Progress[Phase](_.weight, _.caption)
-  private val reporter: Boards.Reporter = Boards.reporter(board, width)
+  private val reporter: Boards.Reporter = Boards.reporter(board, width, manner)
 
   private def shown(): Unit = board.let(_.gauge(gauge.status, gauge.text))
 

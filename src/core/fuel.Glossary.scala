@@ -133,8 +133,11 @@ object Glossary:
         t"This has more values than it takes: a value with spaces in it follows two spaces, " +
           t"as `keyword  policy import`."
 
+      // TEL says where such a fault is, which is what holds the member, and not which member
+      // it is: a glossary itself, for one of its own.
       case Reason.NonRepeatableTooMany =>
-        t"This says `$last` more than once."
+        if last == t"" then t"A glossary says more than once what it says once."
+        else t"A `$last` says more than once what it says once."
 
       case _ =>
         error.message.text
@@ -328,7 +331,7 @@ case class Glossary(terms: List[Glossary.Term]):
     (own + origins).join(t"\n")
 
   // The terms in the order of a language's dictionary.
-  def sorted(locale: Locale[Phrases.Spoken]): List[Glossary.Term] =
+  def sorted(locale: Locale[pyrocosm.Tongue.Chrome]): List[Glossary.Term] =
     given Collation = Phrases.collation(locale)
     terms.order(_.name)
 
@@ -336,8 +339,10 @@ case class Glossary(terms: List[Glossary.Term]):
   // definition and where it is explained in full, and each of its synonyms under its own,
   // leading to it; in the order of the dictionary of the language it is read in, whose words
   // Fuel's own are.
-  def page(linker: Linker, locale: Locale[Phrases.Spoken] = Phrases.english): List[Block] =
-    given Locale[Phrases.Spoken] = locale
+  def page(linker: Linker, locale: Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.english)
+  :   List[Block] =
+
+    given Locale[pyrocosm.Tongue.Chrome] = locale
 
     given Collation = Phrases.collation(locale)
     val listed: List[Glossary.Term] = terms.filter(!_.unlisted)

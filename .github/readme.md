@@ -42,7 +42,9 @@ status 2, a compile in a project with no section of documents with status 3, and
 whose configuration is not valid with status 17: these, and the statuses of `install`,
 `upgrade`, `serve` and `swarm`, are the same in every Pyrocosm tool. A failure of the daemon
 itself while it carries out a command (running out of memory, say) is reported on the standard
-error, with where it was thrown, and the command exits with status 18. Fuel's own are from 32:
+error, with where it was thrown, and the command exits with status 18. A compile whose board
+was left (Escape or Ctrl+D) before it was done exits with status 130, as an interrupted
+command does. Fuel's own are from 32:
 
 | Status | Meaning |
 |---|---|
@@ -52,6 +54,7 @@ error, with where it was thrown, and the command exits with status 18. Fuel's ow
 | `35` | the transcript does not cue the presentation's states, each once and in order |
 | `36` | the presentation could not be recorded |
 | `37` | the issues of an attached tracker could not be fetched |
+| `38` | the presentation could not be served |
 
 Every error, diagnostic and failure fuel reports is named by a bolt code, the scheme of all of
 Propensive's projects: `↯/f.25` to `↯/f.28` are fuel's (its core, API, client and launcher), as
@@ -63,6 +66,14 @@ carries another names the error reported on account of it: a glossary's fault th
 finds, `↯/f.25.4.1/s.…`, carries the TEL error's own code. The record of what every code means
 is `bolt.tel` in
 [propensive/pyrocosm](https://github.com/propensive/pyrocosm).
+
+What a command was asked for is printed on the standard output, and what is wrong — every
+problem of a compile, of a document shown, of a presentation or its transcript — on the
+standard error, as its progress is. A reader at a terminal sees each problem at its place,
+with its excerpt; where the standard output is not a terminal, or an agent runs the command,
+or `fuel compile --terse` (`-t`) asks, each is one line, as
+`doc/guide.md:12:5: error: ↯/f.25.1.2 what is wrong`, and under `GITHUB_ACTIONS=true` each
+is an annotation for the workflow besides. It is the report every Pyrocosm tool prints.
 
 `fuel compile` reads every `*.md` in each configured section's directory, parses it as
 CommonMark, and converts it to Pyrocosm blocks: a fenced block whose info string is `scala` or
@@ -259,7 +270,9 @@ caption  The *inner* planets
 `fuel present <file>` shows a presentation in a browser, at `http://localhost:8061/` (or at the
 port `present-port` says in the configuration, or `--present-port` on the command line; a
 value which is not a port is refused, and nothing is served), until Ctrl+C: the slides alone,
-filling the window, each a 16:9 canvas scaled to the screen. The arrow, page and space keys
+filling the window, each a 16:9 canvas scaled to the screen. It is served beside whatever
+`fuel serve` serves, which stays where it is; a port something else has is said, and the
+command exits with status 38. The arrow, page and space keys
 step through the slides, an animation's frames first; `f` toggles full screen. A presentation
 is a TEL document of `slide`s, each holding Markdown or a block of code
 ([`doc/slides.tel`](../doc/slides.tel) is an example):

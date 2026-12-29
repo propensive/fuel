@@ -179,8 +179,11 @@ object Presentation:
         if last == t"language" then t"A slide's `syntax` names its language, as `syntax scala`."
         else t"This needs a `$last`."
 
+      // TEL says where such a fault is, which is what holds the member, and not which member
+      // it is: a presentation itself, for one of its own.
       case Reason.NonRepeatableTooMany =>
-        t"This says `$last` more than once."
+        if last == t"" then t"A presentation says more than once what it says once."
+        else t"A `$last` says more than once what it says once."
 
       case _ =>
         error.message.text

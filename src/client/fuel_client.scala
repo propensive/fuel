@@ -40,12 +40,11 @@ import soundness.{Compilation as _, Query as _, *}
 import dysasymptotics.linearSize
 import interpreters.posixInterpreter
 import probates.cancelProbate
-import pyrocosm.Boards.{show as showBoard}
 import pyrocosm.Tool
 import pyrocosm.standardRendering.given
 
 import pyrocosm.{ambient, operands, strays, words, Attend, Block, Board, CliBolts, Digests, Filing,
-  Notices, Ports, TerminalRenderer, Token, Tone}
+  Manner, Notices, Ports, TerminalRenderer, Token, Tone}
 
 import soundness.collationComparable
 import sortingAlgorithms.timsort
@@ -68,11 +67,12 @@ extends Status(35, t"the transcript does not cue the presentation's states, each
 
 object Unrecorded extends Status(36, t"the presentation could not be recorded")
 object SyncFailed extends Status(37, t"the issues of an attached tracker could not be fetched")
+object Unpresented extends Status(38, t"the presentation could not be served")
 
 // Every status which is fuel's own, for the suite to check against Pyrocosm's
 // (`Harness.statuses`).
 val statuses: List[Status] =
-  List(NoDocument, Misaligned, Unaligned, Incoherent, Unrecorded, SyncFailed)
+  List(NoDocument, Misaligned, Unaligned, Incoherent, Unrecorded, SyncFailed, Unpresented)
 
 // Fuel's user interface, in one namespace: its subcommands, flags and settings.
 object ui:
@@ -238,7 +238,7 @@ object ui:
     val search: Text = t"fuel search <query>"
 
     val compile: Text =
-      t"fuel compile [--force] [--language <language>[,<language>…]] [<path>…]"
+      t"fuel compile [--force] [--terse] [--language <language>[,<language>…]] [<path>…]"
 
     val sync: Text = t"fuel sync [github <owner/repo>]"
     val github: Text = t"fuel sync github <owner/repo>"
@@ -310,10 +310,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       // and not replaced by a port nobody chose.
       val port: Tool.Ported = Fuel.port(ui.PresentPort)
 
-      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
-        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
-        given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
-
+      if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
         val said: Optional[Text] = ui.Said.value.let(absolute(directory, _))
         val language: Optional[Text] = ui.Spoken.value
@@ -323,13 +320,20 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
 
         type Outcome =
           Exit | Tool.UsageError.type | Tool.Misconfigured.type | NoDocument.type |
-            Misaligned.type | Unaligned.type | Incoherent.type
+            Misaligned.type | Unaligned.type | Incoherent.type | Unpresented.type
+
+        // A port which could not be taken is one something else has: another presentation,
+        // most likely.
+        def unserved(port: Int): Outcome =
+          Err.println(t"fuel: the presentation could not be served on port ${port.show}")
+          Unpresented
 
         (operands, port.number) match
           case (List(operand), number: Int) if strays.nil =>
             val prepared =
               Presenter.prepare
-                ( config, absolute(directory, operand), width, autoplay, align, said, language )
+                ( config, absolute(directory, operand), autoplay, align, said, language,
+                  Manner.detect() )
 
             prepared match
               case Presenter.Problem.Unreadable => NoDocument
@@ -346,13 +350,17 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
                   Presenter.frontend(number, styles, scripts, media)
 
                 async(frontend.run(Presenter.interface(title, deck))((_: pyrocosm.Event) => ()))
-                val url: Text = t"http://localhost:${number.show}/"
-                Out.println(t"fuel: presenting $title at $url (Ctrl+C to stop)")
 
-                Attend.interrupt()
-                frontend.stop()
-                Out.println(t"fuel: the presentation has stopped")
-                Exit.Ok: Exit
+                // The port it is served on is asked of the front-end, which says none where
+                // the port could not be taken: another presentation, or anything else, has it.
+                frontend.bound().lay[Outcome](unserved(number)): (bound: Int) =>
+                  val url: Text = t"http://localhost:${bound.show}/"
+                  Out.println(t"fuel: presenting $title at $url (Ctrl+C to stop)")
+
+                  Attend.interrupt()
+                  frontend.stop()
+                  Out.println(t"fuel: the presentation has stopped")
+                  Exit.Ok
 
           case (List(_), _) if strays.nil =>
             Fuel.misported(port): Outcome
@@ -384,10 +392,7 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val browser: Optional[Text] =
         Fuel.path(ui.RecordBrowser, Fuel.project(directory)).let(_.encode)
 
-      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
-        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
-        given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
-
+      if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         val align: Optional[Text] = ui.Align.value.let(absolute(directory, _))
         val said: Optional[Text] = ui.Said.value.let(absolute(directory, _))
         val language: Optional[Text] = ui.Spoken.value
@@ -425,34 +430,37 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
               val path: Text = absolute(directory, operand)
               val output: Text = ui.Video.value.lay(Recorder.named(path))(absolute(directory, _))
 
-              Presenter.prepare(config, path, width, true, align, said, language) match
+              Presenter.prepare(config, path, true, align, said, language, Manner.detect()) match
                 case Presenter.Problem.Unreadable => NoDocument
                 case Presenter.Problem.Incoherent => Incoherent
                 case Presenter.Problem.Misaligned => Misaligned
                 case Presenter.Problem.Unaligned  => Unaligned
 
                 case (title: Text, deck: Block) =>
-                  // Served only for the browser which records it, on a port which is free.
-                  // It is served as `fuel present` serves it: with its own stylesheet, script
-                  // and videos.
-                  val port: Int = Recorder.port()
-
+                  // Served only for the browser which records it, on a free port, which the
+                  // front-end takes and says (`bound`). It is served as `fuel present` serves
+                  // it: with its own stylesheet, script and videos.
                   val frontend: pyrocosm.WebFrontend =
                     Presenter.frontend
-                      ( port, Presenter.styles(path), Presenter.scripts(path), Presenter.media(path) )
+                      ( 0, Presenter.styles(path), Presenter.scripts(path), Presenter.media(path) )
 
                   async(frontend.run(Presenter.interface(title, deck))((_: pyrocosm.Event) => ()))
-                  val url: Text = t"http://localhost:${port.show}/"
-                  val result = Recorder.record(url, align, output, size, rate, mode, browser)
-                  frontend.stop()
 
-                  result match
-                    case failure: Recorder.Failure =>
-                      unrecorded(failure)
+                  val unserved: Recorder.Failure =
+                    Recorder.Failure(3, t"the presentation could not be served to the browser")
 
-                    case _ =>
-                      Out.println(t"fuel: recorded $title to $output")
-                      Exit.Ok
+                  frontend.bound().lay[Outcome](unrecorded(unserved)): (port: Int) =>
+                    val url: Text = t"http://localhost:${port.show}/"
+                    val result = Recorder.record(url, align, output, size, rate, mode, browser)
+                    frontend.stop()
+
+                    result match
+                      case failure: Recorder.Failure =>
+                        unrecorded(failure)
+
+                      case _ =>
+                        Out.println(t"fuel: recorded $title to $output")
+                        Exit.Ok
 
           case _ =>
             Fuel.misuse(ui.synopsis.record, strays): Outcome
@@ -488,32 +496,27 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
       val config: Workspace.Config = Workspace.load(directory)
       val force: Boolean = ui.Force().present
 
+      // Whether the report is asked for as a line for each problem, which a pipe, a log and
+      // an agent are given unasked.
+      val terse: Boolean = Tool.terse
+
       // Registered here, so that it is offered and documented; its value is read in the
       // execution, where a flag's value is a value.
       ui.Spoken()
       val valued: List[Flag | Setting] = ui.Spoken :: settings
-      val strays: List[Text] = rest.strays(ui.Force :: valued)
+      val strays: List[Text] = rest.strays(ui.Force :: Tool.ui.Terse :: valued)
       val paths: List[Text] = rest.operands(valued).words
 
       // A `--language` with nothing after it names no language.
       val wanting: Boolean = rest.words.reverse.head.lay(false)(_ == t"--language")
 
-      // An execution of its own, and not `ambient`'s, since a flag's value is read only
-      // where the execution's `Effectful` is, which `ambient` does not pass on to its body.
-      if !config.invalid.nil then ambient(misconfigured(config)) else execute:
-        given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
-        given Console = caps.unsafe.unsafeAssumePure(summon[Console])
-        given Environment = caps.unsafe.unsafeAssumePure(summon[Invocation].environment)
-
-        given WorkingDirectory =
-          caps.unsafe.unsafeAssumePure(summon[Invocation].workingDirectory)
-
+      if !config.invalid.nil then ambient(misconfigured(config)) else ambient:
         type Outcome =
           Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type |
-            Tool.UsageError.type
+            Tool.UsageError.type | Tool.Aborted.type
 
         if !strays.nil then Fuel.misuse(ui.synopsis.compile, strays): Outcome
-        else compile(config, force, directory, paths, ui.Spoken.value, wanting)
+        else compile(config, force, terse, directory, paths, ui.Spoken.value, wanting)
 
     // `fuel sync github <owner/repo>`: attach the repository's issues, fetch them now, and keep
     // them fresh while serving; `fuel sync` alone fetches every attached target's again.
@@ -547,11 +550,10 @@ private def dispatch()(using Cli, Resident, Monitor, Environment, Interpreter, C
 // A configuration the schema finds a fault in is not one to act on, since what it says is not
 // what was meant: each fault is said at its place in the file, on the standard error, and the
 // command ends as misconfigured, having done nothing.
-private def misconfigured(config: Workspace.Config)(using Stdio, Environment)
+private def misconfigured(config: Workspace.Config)(using Stdio, Environment, Resident)
 :   Tool.Misconfigured.type =
 
-  val renderer: TerminalRenderer = TerminalRenderer()
-  renderer.blocks(config.invalid, width).each: (line: Teletype) => Err.println(line)
+  Fuel.report(config.invalid)
   Tool.Misconfigured
 
 // Compiles every configured directory into the daemon's corpus, which the dashboard shows, and
@@ -660,15 +662,21 @@ private[fuel] def partly
     val within: Workspace.Config = if paths.nil then config else config.copy(only = paths)
     if named.nil then within else within.speaking(named)
 
+// What a compile ends with, where its command line was understood: `Tool.Aborted` where its
+// board was left before it was done.
+private type Compiled =
+  Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type | Tool.Aborted.type
+
 private def compile
   ( config0:   Workspace.Config,
     force:     Boolean,
+    terse:     Boolean,
     directory: Text,
     paths:     List[Text],
     language:  Optional[Text],
     wanting:   Boolean )
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type | Tool.UsageError.type =
+:   Compiled | Tool.UsageError.type =
 
   partly(config0, directory, paths, language, wanting) match
     case complaint: Text =>
@@ -677,11 +685,11 @@ private def compile
       Tool.UsageError
 
     case config: Workspace.Config =>
-      compile(config, force)
+      compile(config, force, terse)
 
-private def compile(config: Workspace.Config, force: Boolean)
+private def compile(config: Workspace.Config, force: Boolean, terse: Boolean)
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | Tool.Missing.type | Tool.Failed.type | Tool.Misconfigured.type =
+:   Compiled =
 
   if config.documents.nil then
     // What is wrong with the sections the configuration has, if that is why there is none.
@@ -697,32 +705,29 @@ private def compile(config: Workspace.Config, force: Boolean)
     if config.badSections.nil then Tool.Missing else Tool.Misconfigured
   else
     // On a terminal the compile runs behind a board: a gauge of the work, and each problem as
-    // it is found; the report follows once the board has closed. Where the input or the output
-    // is not one, the problems are printed as they are found, and the gauge is nothing.
-    val board: Optional[Board] = pyrocosm.Boards.board(t"fuel: compile")
-    val progress: Progress = Progress(board, width)
+    // it is found; the report follows once the board has closed. Where the report is a terse
+    // one — asked for, or the output is not a terminal, or an agent or a workflow runs the
+    // command — there is no board, and each problem is a line, printed as it is found.
+    val manner: Manner = Manner.detect(terse)
+    val board: Optional[Board] = pyrocosm.Boards.board(t"fuel: compile", manner)
+    val progress: Progress = Progress(board, width, manner)
 
-    def work(): Exit | Tool.Failed.type = compiling(config, force, progress)
-
+    // A terminal which cannot be made into a screen costs the board, and never the compile,
+    // which is run once either way (`Boards.showing`).
     val result: Exit | Tool.Failed.type =
-      board.lay(work()): (board: Board) =>
-        unsafely:
-          supervise:
-            recover:
-              case Terminal.Error() => work()
+      pyrocosm.Boards.showing(board)(compiling(config, force, progress))
 
-            . protect(board.showBoard()(work()))
-
-    if board.let(_.aborted).or(false) then Err.println(t"fuel: the compile was abandoned")
+    // A board which was left before the compile was done is a compile which was interrupted,
+    // whatever it had made of itself by then.
+    val left: Boolean = board.lay(false)(_.aborted)
+    if left then Err.println(t"fuel: the compile was abandoned")
 
     // Every diagnostic, rendered as the terminal renders them: at its place, with its excerpt —
-    // unless each was printed as it was found.
-    if !progress.streamed then
-      val renderer = TerminalRenderer()
-      renderer.blocks(progress.problems, width).each: (line: Teletype) => Out.println(line)
+    // unless each was printed as it was found. Either way it is on the standard error.
+    if !progress.streamed then Fuel.report(progress.problems, manner, TerminalRenderer())
 
     attached(config)
-    result
+    if left then Tool.Aborted else result
 
 // The attached trackers' issues, indexed against the API just compiled and published to its
 // pages: from the state kept for each, or fetched now for a target attached by the
@@ -1015,7 +1020,8 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
         val scope: Scope = Scope.document(config.imports, Scope.standardOf(config.options))
 
         glossary.page
-          ( Resolver(apis.primary, scope, t"/glossary", apis), Phrases.locale(tongue) )
+          ( Resolver(apis.primary, scope, t"/glossary", apis),
+            pyrocosm.Tongue.locale(tongue.lay(Nil)(List(_))) )
 
     val glossaried: Readings =
       readings.to[List].map: (tongue: Text, reading: Server.Reading) =>
@@ -1082,7 +1088,7 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
       val unrendered: Int = Inspection.unrendered.swap(0)
       val rendered: Int = Inspection.rendered.swap(0)
       val shown: Text = t"${unrendered.show} of ${rendered.show} types"
-      if unrendered > 0 then Out.println(t"api: $shown could not be rendered, and are shown as `?`")
+      if unrendered > 0 then Err.println(t"api: $shown could not be rendered, and are shown as `?`")
 
     // How much of each language's translation is done, as Jiku counts it: said, and no
     // problem, since a language reads what nobody has translated as it was written.
@@ -1099,7 +1105,7 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
         val shown: Text = unstored.keep(3).map { (document: Text) => t"`$document`" }.join(t", ")
         val more: Text = if unstored.size > 3 then t", …" else t""
 
-        Out.println
+        Err.println
           ( t"fuel: $count not in the store as ${depot.root} has them ($shown$more), and " +
               t"were read as the store has them: `jiku tag` stores them" )
 
@@ -1220,7 +1226,7 @@ private def glossaries(config: Workspace.Config): (Glossary, List[Block], List[(
 
   val spoken: List[(Text, Glossary)] =
     config.tongues.map: (tongue: Text) =>
-      given Locale[Phrases.Spoken] = Phrases.locale(tongue)
+      given Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.locale(List(tongue))
       val theirs: Library = config.library(tongue)
 
       val each: List[Glossary] = read.map: (file: Text, text: Text, defined: Glossary) =>
@@ -1552,17 +1558,18 @@ private def rendered
 // whole, a cue's words as any others; what the presentation's reading reports follows it, and
 // where the transcript does not cohere with the presentation, which is a failure.
 private def transcript(directory: Text, operands: List[Text], strays: List[Text])
-  ( using Stdio, Environment )
+  ( using Stdio, Environment, Resident )
 :   Exit | Tool.UsageError.type | NoDocument.type | Incoherent.type =
 
   operands match
     case List(operand, said) if strays.nil =>
       val path: Text = absolute(directory, operand)
       val file: Text = absolute(directory, said)
-      val renderer = TerminalRenderer()
 
+      // The transcript is what was asked for, and is on the standard output; what is wrong
+      // with it or with the presentation is on the standard error, in the report's manner.
       def print(blocks: List[Block]): Unit =
-        renderer.blocks(blocks, width).each: (line: Teletype) => Out.println(line)
+        Fuel.report(blocks, Manner.detect(), TerminalRenderer())
 
       readText(path) match
         case content: Text => Presentation.read(path, content) match
@@ -1571,23 +1578,17 @@ private def transcript(directory: Text, operands: List[Text], strays: List[Text]
             NoDocument
 
           case (presentation: Presentation, problems: List[Block] @unchecked) =>
-            def reported(problems: List[Block]): Unit =
-              if !problems.nil then
-                Out.println(blank)
-                print(problems)
-
             (Presenter.transcript(path, presentation, file): @unchecked) match
               case unread: Block =>
                 print(problems + List(unread))
                 NoDocument
 
               case (transcript: Transcript, faults: List[Block] @unchecked) =>
-                print(transcript.blocks)
-                reported(problems + faults)
+                print(transcript.blocks + problems + faults)
                 if faults.nil then Exit.Ok else Incoherent
 
               case _ =>
-                reported(problems)
+                print(problems)
                 Exit.Ok
 
         case _ =>
@@ -1599,7 +1600,7 @@ private def transcript(directory: Text, operands: List[Text], strays: List[Text]
 
 private def show
   ( config: Workspace.Config, directory: Text, operands: List[Text], strays: List[Text] )
-  ( using Stdio, Environment )
+  ( using Stdio, Environment, Resident )
 :   Exit | Tool.UsageError.type | NoDocument.type | Tool.Failed.type =
 
   operands match
@@ -1610,12 +1611,10 @@ private def show
         case doc: Doc =>
           import hyphenations.englishHyphenation
           val renderer = TerminalRenderer(justify = true, purview = Scope.purview(config.imports))
-          renderer.blocks(doc.blocks, width).each: (line: Teletype) => Out.println(line)
 
-          if !doc.problems.nil then
-            Out.println(blank)
-            renderer.blocks(doc.problems, width).each: (line: Teletype) => Out.println(line)
-
+          // The document is what was asked for, and is on the standard output; its problems
+          // are on the standard error, in the report's manner.
+          Fuel.report(doc.blocks + doc.problems, Manner.detect(), renderer)
           if faulty(doc.problems) then Tool.Failed else Exit.Ok
 
         case _ =>
@@ -1669,8 +1668,6 @@ private def searchApi(text: Text, strays: List[Text])(using Stdio)
 
           Out.println(t"fuel: ${outcome.hits.size.show} results")
           Exit.Ok
-
-private def blank: Teletype = e""
 
 // A path as the command line gives it, from the directory `fuel` was run in.
 private def absolute(directory: Text, operand: Text): Text =

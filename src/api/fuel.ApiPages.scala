@@ -86,7 +86,7 @@ object ApiPages:
       entity:   Api.Entity,
       resolver: Resolver,
       scope:    Scope,
-      locale:   Locale[Phrases.Spoken] = Phrases.english ):
+      locale:   Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.english ):
 
     val children: List[Api.Entity] = api.children(entity).filter { c => !c.hidden && !c.derived }
     val parameters: List[Api.Entity] = children.filter(_.isParameter)
@@ -120,7 +120,7 @@ object ApiPages:
       after:       List[Block] = Nil )
   :   List[Block] =
 
-    given Locale[Phrases.Spoken] = page.locale
+    given Locale[pyrocosm.Tongue.Chrome] = page.locale
     val format: Format = page.api.format
     val signature: Block = format.signature(page.entity.name, declaration, page.api, page.scope)
 
@@ -241,7 +241,7 @@ object ApiPages:
   def search(api: Api, text: Text, outcome: Search.Outcome, resolver: Resolver, scope: Scope)
   :   List[Block] =
 
-    search(Apis.of(api), text, outcome, resolver, scope, Phrases.english)
+    search(Apis.of(api), text, outcome, resolver, scope, pyrocosm.Tongue.english)
 
   // The same, of a search of every format's API: each hit's row is its own format's.
   def search
@@ -250,10 +250,10 @@ object ApiPages:
       outcome:  Search.Outcome,
       resolver: Resolver,
       scope:    Scope,
-      locale:   Locale[Phrases.Spoken] )
+      locale:   Locale[pyrocosm.Tongue.Chrome] )
   :   List[Block] =
 
-    given Locale[Phrases.Spoken] = locale
+    given Locale[pyrocosm.Tongue.Chrome] = locale
     val count: Int = outcome.count
     val drawn: List[Search.Hit] = outcome.hits.keep(shown)
 
@@ -294,10 +294,12 @@ object ApiPages:
   // rendered into the page, which the output directory keeps by a key which knows nothing of
   // issues, and which would be stale as soon as an issue closed.
   def withIssues
-    ( page: List[Block], issues: List[Issue], locale: Locale[Phrases.Spoken] = Phrases.english )
+    ( page:   List[Block],
+      issues: List[Issue],
+      locale: Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.english )
   :   List[Block] =
 
-    given Locale[Phrases.Spoken] = locale
+    given Locale[pyrocosm.Tongue.Chrome] = locale
 
     if issues.nil then page else
       def link(issue: Issue, text: Text): Inline =
@@ -326,10 +328,10 @@ object ApiPages:
       resolver:   Resolver,
       scope:      Scope,
       embeddings: List[Embedding],
-      locale:     Locale[Phrases.Spoken] = Phrases.english )
+      locale:     Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.english )
   :   List[Block] =
 
-    given Locale[Phrases.Spoken] = locale
+    given Locale[pyrocosm.Tongue.Chrome] = locale
     val doc: Optional[Api.Entry] = entity.doc
 
     // Where the entity is, in code, as a qualified name is: each segment linked, and the name up
@@ -420,10 +422,12 @@ object ApiPages:
   // (`Api#navigation`), and every page's is that one with the nodes on its way drawn again,
   // each other node the very one drawn before.
   def tree
-    ( api: Api, current: Optional[Text], locale: Locale[Phrases.Spoken] = Phrases.english )
+    ( api:     Api,
+      current: Optional[Text],
+      locale:  Locale[pyrocosm.Tongue.Chrome] = pyrocosm.Tongue.english )
   :   Block.Tree =
 
-    given Locale[Phrases.Spoken] = locale
+    given Locale[pyrocosm.Tongue.Chrome] = locale
     val path: List[Text] = ancestry(api, current)
 
     def marked(entity: Api.Entity, plain: Block.TreeNode): Block.TreeNode =
@@ -490,8 +494,10 @@ object ApiPages:
     val key: Text = entity.key
     val open: Optional[Boolean] = if children.nil then Unset else path.has(key)
 
-    val tone: Optional[Tone] =
-      if key == current then Tone.Accent else if entity.removed then Tone.Muted else Unset
+    // The page shown is the node chosen (`selected`), which the front-end marks; one which
+    // was removed is muted.
+    val tone: Optional[Tone] = if entity.removed then Tone.Muted else Unset
+    val chosen: Boolean = current.lay(false)(_ == key)
 
     val destination: Inline.Destination = Inline.Destination.Local(entity.url)
 
@@ -500,4 +506,4 @@ object ApiPages:
       if entity.template.present then Token.Accent.Typal else Token.Accent.Term
 
     val label: List[Inline] = List(code(api, List(Token(entity.name, accent))))
-    Block.TreeNode(label, children, tone, Unset, open, destination)
+    Block.TreeNode(label, children, tone, Unset, open, destination, chosen)
