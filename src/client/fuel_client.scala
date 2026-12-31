@@ -1680,9 +1680,10 @@ private def searchApi(text: Text, strays: List[Text])(using Stdio)
           Out.println(t"fuel: ${outcome.hits.size.show} results")
           Exit.Ok
 
-// A path as the command line gives it, from the directory `fuel` was run in.
+// A path as the command line gives it, from the directory the command was run in, which the
+// command brings with it: one which climbs (`../talk/slides.tel`) is the file it comes to.
 private def absolute(directory: Text, operand: Text): Text =
-  if operand.starts(t"/") then operand else t"$directory/$operand"
+  pyrocosm.Tool.absolute(directory, operand).encode
 
 // One document compiled as `compile` compiles it, with the session and the classpath the
 // configuration gives, or highlighted alone where there is no usable classpath or the
