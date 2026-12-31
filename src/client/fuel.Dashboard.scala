@@ -81,11 +81,15 @@ object Dashboard:
   // from when a serving starts, however it comes to — a configuration's `serve` or the
   // command — until it is stopped or ends, which the front-end says once for each; and at
   // the address it is found at, which a watch of each serving keeps the announcement to.
+  // The fallback is the one `WebService` has by default, said here because that default is
+  // not accepted from another build since Proscala 1.13: it is inferred a type for a request
+  // whose body's capture is not the one the parameter asks for.
   val web: Tool.Web =
     WebService.prepared
-      ( setup   = watch,
-        started = (port: Int) => fuel.Help.started(port),
-        stopped = () => fuel.Help.stopped() ):
+      ( setup    = watch,
+        fallback = (_: Unit, _: Http.Request) => Unset,
+        started  = (port: Int) => fuel.Help.started(port),
+        stopped  = () => fuel.Help.stopped() ):
 
       (_: Unit, audience: Audience) =>
         val dashboard = Dashboard(audience)
