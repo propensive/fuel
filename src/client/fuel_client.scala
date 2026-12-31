@@ -210,6 +210,12 @@ object ui:
   val Glossary =
     Setting[Text](t"glossary", t"a TEL file of `define`d terms, which a document names in brackets")
 
+  // The port the daemon serves its MCP server on (`McpServer.service`, which declares it):
+  // `--mcp-port`, or `mcp-port` in a configuration, and none of its own where neither says,
+  // since the machine's hub answers for the server at its own `/mcp`.
+  val McpPort: Tool.PortSetting =
+    Tool.port(t"mcpPort", 0, t"the port on which the daemon serves the MCP server")
+
   val CheckLinks =
     Setting[Boolean]
       ( t"checkLinks", t"fetch every link to the web, and fail on one which does not answer" )
@@ -245,6 +251,7 @@ object ui:
 
 // Fuel as a Pyrocosm tool: `about`, `install`, `quit` and `--version` come from `Tool`, as does
 // the search for `.pyrocosm/fuel/config.tel`, and the dashboard a config's `serve` launches.
+// It serves an MCP server too (`McpServer`), which every daemon runs from its start.
 // Capitalised, since a `val fuel` would clash with the launcher's `object fuel`.
 val Fuel: Tool =
   Tool
@@ -252,7 +259,8 @@ val Fuel: Tool =
       prose = t"Fuel compiles a project's Markdown documentation, with its embedded code " +
         t"highlighted, and serves it on the web; in time it will check that code against " +
         t"the project's classpath, animate it, and document the project's API.",
-      web      = fuel.Dashboard.web )
+      web      = fuel.Dashboard.web,
+      services = List(fuel.McpServer.service) )
 
 // The client's command dispatch. The `@main` entry point and burdock's `externalize` wrapper
 // live alone in the `launcher` module, which depends on this module as a PUBLISHED artifact.
@@ -1057,7 +1065,7 @@ private def compiling(config: Workspace.Config, force: Boolean, progress: Progre
         ( corpus, api, pages, config.imports,
           glossaryPage(glossary, languages.head, apis).to[Sequence],
           Scope.standardOf(config.options), glossary,
-          apis.others, languages, glossaried )
+          apis.others, languages, glossaried, config.root, progress.problems )
 
       fuel.Help.publish(config.root)
 

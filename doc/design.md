@@ -319,14 +319,17 @@ and is read whole from the configuration, as Pyrocosm reads `serve` and `port`.
   range, so that other ways of naming one can be tried there alone. Each frame goes to
   `Animation.of` as a `Slide.Detail`, and Pyrocosm derives the transition into each slide. Not yet: `scalaio.tel` as fixtures (its decks need the
   presentation layer, M7).
-- **M4 Terminal and fragments** (`show` done; `blocks` removed; the MCP server deferred). `fuel
+- **M4 Terminal and fragments** (`show` done; `blocks` removed; the MCP server done). `fuel
   show <file>` sets one document in the
   terminal through `TerminalRenderer(justify = true)`: paragraphs justified and hyphenated at
   the terminal's width, code highlighted, an animated block as its slides in sequence under
   `step n of m` markers (the renderer's own addition, since a terminal cannot step), problems
   after — compiled as `compile` compiles, so the page shows what the dashboard would. An
   interactive view through `TerminalFrontend` (navigation of headings) can follow. An MCP
-  server (synesthesia, as fume's) answering `documents`, `document`, `search` over the corpus.
+  server (synesthesia, as fume's; `McpServer`, described in `doc/mcp.md`) answers `corpus`,
+  `documents`, `document`, `find` and `glossary` from the project's files as they are, with
+  nothing compiled, and `packages`, `search`, `entity` and `problems` from what the daemon
+  last compiled; it starts no compile, and offers no document as a resource.
   `fuel blocks <file>` once wrote a document's blocks as a stream of TEL documents, and the
   dashboard served the same at `/blocks/<section>/<document>`; both are gone, since `fuel
   compile` writes every document and API page as BinTEL into the configured `output`

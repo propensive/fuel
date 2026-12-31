@@ -5864,7 +5864,7 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
       test(m"what every Pyrocosm tool reads from a configuration is no fault"):
         val settings: Text =
           t"section guide doc\nrecord-browser /opt/chrome\npresent-port 8062\nserve\n" +
-            t"port 8080\nlanguage fr\neditor-link vscode\nno-upgrade-check\n" +
+            t"port 8080\nmcp-port 8061\nlanguage fr\neditor-link vscode\nno-upgrade-check\n" +
             t"swarm-port 8095\nswarm-token secret\nconnect build\nconnect farm\n" +
             t"connect-port 0\ninvite-expiry 2h\nlog-level warn\n"
 
