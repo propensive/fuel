@@ -1790,6 +1790,24 @@ item []:
 
       . assert(_ == List(t"first", t"second"))
 
+      test(m"a file a presentation names is found from its own directory, above it too"):
+        Filing.temporary: directory =>
+          val root: Text = directory.encode
+          def write(name: Text, text: Text): Unit =
+            Filing.replace(pyrocosm.Tool.absolute(root, name), text)
+
+          write(t"site.css", t"body { color: red }")
+          write(t"talk/local.css", t"body { color: blue }")
+          write(t"talk/above.tel", t"title  Talk\nstyle  ../site.css\nslide\n  markdown\n      a\n")
+          write(t"talk/beside.tel", t"title  Talk\nstyle  ./local.css\nslide\n  markdown\n      a\n")
+
+          ( Presenter.styles(t"$root/talk/above.tel"), Presenter.styles(t"$root/talk/beside.tel"),
+            Presenter.sibling(t"/a/talk/slides.tel", t"../../site.css"),
+            Presenter.sibling(t"/a/talk/slides.tel", t"/etc/site.css") )
+
+      . assert:
+          _ == ( t"body { color: red }", t"body { color: blue }", t"/site.css", t"/etc/site.css" )
+
       test(m"a presentation is shown on a stage"):
         Presenter.interface(t"Talk", Block.Deck(Nil)).hints.has[pyrocosm.hints.web.Stage.type]
 

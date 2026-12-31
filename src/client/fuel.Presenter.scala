@@ -317,10 +317,13 @@ object Presenter:
     // On a stage: the deck alone, filling the window and scaled to it.
     Interface(Inline.text(title), List(panel), hints = Hints(pyrocosm.hints.web.Stage))
 
-  // A file named in a presentation, at `path`: beside it, unless it is named from the root.
-  private def sibling(path: Text, file: Text): Text =
+  // A file named in a presentation, at `path`: by a path from the presentation's own
+  // directory, unless it is named from the root. It may be in a directory above the
+  // presentation's (`../site.css`), and is so wherever the command was run and whether or not
+  // the presentation is in a project: nothing is asked but where the presentation is.
+  def sibling(path: Text, file: Text): Text =
     val segments: List[Text] = path.cut(t"/")
-    if file.starts(t"/") then file else t"${segments.keep(segments.size - 1).join(t"/")}/$file"
+    pyrocosm.Tool.absolute(segments.keep(segments.size - 1).join(t"/"), file).encode
 
   // The stylesheet the presentation at `path` names, as its text; nothing, where it names none
   // or cannot be read, which `prepare` reports.
