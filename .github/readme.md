@@ -12,6 +12,9 @@ everything that names one links to. Its design and roadmap are
 Fuel runs as an [Ethereal](https://soundness.dev/ethereal/) daemon and is a Pyrocosm tool, so
 the subcommands and configuration files every Pyrocosm tool shares are fuel's too.
 
+Its daemon is an MCP server as well, through which an agent reads a project's documents, its
+glossary and its compiled API; [`doc/mcp.md`](../doc/mcp.md) describes its tools.
+
 ## Usage
 
 ```sh

@@ -5882,7 +5882,7 @@ row  Earth  1.00  1  See [the Moon](https://example.com/moon)
       test(m"what every Pyrocosm tool reads from a configuration is no fault"):
         val settings: Text =
           t"section guide doc\nrecord-browser /opt/chrome\npresent-port 8062\nserve\n" +
-            t"port 8080\nlanguage fr\neditor-link vscode\nno-upgrade-check\n" +
+            t"port 8080\nmcp-port 8061\nlanguage fr\neditor-link vscode\nno-upgrade-check\n" +
             t"swarm-port 8095\nswarm-token secret\nconnect build\nconnect farm\n" +
             t"connect-port 0\ninvite-expiry 2h\nlog-level warn\n"
 
@@ -7458,7 +7458,12 @@ entry .Channel
             pyrocosm.Graft.between(before, after, renderer)
 
           val size: Int = grafts.lay(0)(_.map(_.html.length).fold(0)(_ + _))
-          (grafts.let(_.size < 24).or(false), size < 20000)
+
+          // The package a link unfolds is sent with every member it has, and the one unfolded
+          // here is Fuel's own, which grows as Fuel does: so what is sent is measured against
+          // the whole navigation, of which it is a fiftieth or so, and not against a size.
+          val whole: Int = renderer.blocks(after.to[List]).show.length
+          (grafts.let(_.size < 24).or(false), size*20 < whole)
 
         (sent(before, after), sent(after, last))
 
