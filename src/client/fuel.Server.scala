@@ -68,6 +68,21 @@ object Server:
   @volatile
   private var readings0: Map[Text, Reading] = Map()
 
+  // The project the corpus is of, by its root; what its compile found wrong with it; and when
+  // it was compiled, in milliseconds of the epoch: what the MCP server says of a project is of
+  // the one the daemon compiled last, and of no other.
+  @scala.caps.unsafe.untrackedCaptures
+  @volatile
+  private var root0: Optional[Text] = Unset
+
+  @scala.caps.unsafe.untrackedCaptures
+  @volatile
+  private var problems0: List[Block] = Nil
+
+  @scala.caps.unsafe.untrackedCaptures
+  @volatile
+  private var compiled0: Optional[Long] = Unset
+
   @scala.caps.unsafe.untrackedCaptures
   @volatile
   private var api0: Api = Api.empty
@@ -136,9 +151,14 @@ object Server:
       terms:    Glossary                   = Glossary.none,
       formats:  List[Api]                  = Nil,
       languages: List[Text]                = Nil,
-      readings:  Map[Text, Reading]    = Map() )
+      readings:  Map[Text, Reading]    = Map(),
+      root:      Optional[Text]            = Unset,
+      problems:  List[Block]               = Nil )
   :   Unit =
 
+    root0 = root
+    problems0 = problems
+    compiled0 = root.let { _ => java.lang.System.currentTimeMillis }
     languages0 = languages
     readings0 = readings
     terms0 = terms
@@ -194,6 +214,12 @@ object Server:
 
   def corpus: Optional[Corpus] = corpus0
   def languages: List[Text] = languages0
+
+  // The root of the project which was compiled last, where the compile said; every problem
+  // that compile found; and when it was published.
+  def root: Optional[Text] = root0
+  def problems: List[Block] = problems0
+  def compiled: Optional[Long] = compiled0
 
   private def reading(tongue: Optional[Text]): Optional[Reading] =
     tongue.let: (tongue: Text) =>

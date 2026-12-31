@@ -62,6 +62,7 @@ document
   field record-browser String optional
   field serve Flag optional
   field port String optional
+  field mcp-port String optional
   field language String optional
   field editor-link String optional
   field no-upgrade-check Flag optional

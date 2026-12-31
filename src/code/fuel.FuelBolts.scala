@@ -79,17 +79,19 @@ object FuelBolts:
   // The client's, each printed after its code's label or a diagnostic of it: a presentation's
   // alignment; the configuration's sections; a failure of the daemon itself; a command line
   // which was not understood; a tracker; a configured path which does not exist; the
-  // compiler, which failed rather than reporting; and a presentation's recording. The second
+  // compiler, which failed rather than reporting; a presentation's recording; and what an
+  // agent asked of the MCP server, which cannot be answered. The second
   // was `fuel translate`'s, and is no longer raised; nor is the fourth, `daemon`, since a
   // failure which escapes a command is reported by Pyrocosm's backstop as `↯/f.14.11`; nor
   // the fifth, `usage`, since a command line which was not understood is every tool's
   // `↯/f.14.1` (`Tool#misuse`). A retired number stays reserved, and is never given to
   // another error.
-  final val alignment   = 1
-  final val sections    = 3
-  final val daemon      = 4
-  final val usage       = 5
-  final val tracker     = 6
-  final val missing     = 7
-  final val compiler    = 8
-  final val recording   = 9
+  final val alignment    = 1
+  final val sections     = 3
+  final val daemon       = 4
+  final val usage        = 5
+  final val tracker      = 6
+  final val missing      = 7
+  final val compiler     = 8
+  final val recording    = 9
+  final val unanswerable = 10

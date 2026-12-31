@@ -32,7 +32,8 @@
                                                                                                   */
 package fuel
 
-import soundness.*
+// Excluded from the umbrella: synesthesia's `ui`, which would outrank fuel's own.
+import soundness.{ui as _, *}
 
 import codepages.utf8Codepage
 import dysasymptotics.{linearAccess, linearSize}
@@ -307,7 +308,6 @@ object Workspace:
     // configuration's file resolves against, and `directory` what a path given on the command
     // line does.
     val project: Tool.Project = Fuel.project(directory)
-    val root: Text = project.root.encode
 
     // A list-valued setting: the first of its sources to say anything gives the whole list,
     // so a flag replaces what the configuration lists; a file has a line for each entry, and
@@ -316,16 +316,110 @@ object Workspace:
     // run in, as an operand which names a file is.
     val pathnames: Text is Discoverable = Workspace.pathnames(directory)
 
-    def entries(setting: Setting of Text): List[Text] =
-      Fuel.paths(setting, project, pathnames).map(_.encode)
+    assemble
+      ( project,
+        (setting: Setting of Text) => Fuel.paths(setting, project, pathnames).map(_.encode),
+        (setting: Setting of Text) => Fuel.list(setting).lay(Nil: List[Text])(_.value),
+        (setting: Setting of Text) => Fuel.path(setting, project, pathnames).let(_.encode),
+        ui.Session().or(false),
+        ui.CheckLinks().or(false),
+        Depot.open(_, _) )
+
+  // The project at or above a directory as its configuration's file alone describes it, for
+  // whoever asks outside any invocation, as the MCP server does: there is no command line, so
+  // no flag, property or variable has a say, and nor has the user's own configuration, which
+  // says nothing of a project's documents. `Unset` where no directory at or above it has a
+  // `.pyrocosm/fuel/config.tel`. Nothing is written, and nothing compiled.
+  def read(directory: Text): Optional[Config] =
+    val project: Tool.Project = Fuel.project(directory)
 
     def listed(setting: Setting of Text): List[Text] =
-      Fuel.list(setting).lay(Nil: List[Text])(_.value)
+      Tool.listed(project.config, setting.name).or(Nil)
+
+    def said(setting: Text): Boolean =
+      Tool.listed(project.config, setting).lay(false)(_.head != t"false")
+
+    if project.file.absent then Unset else
+      assemble
+        ( project,
+          (setting: Setting of Text) => listed(setting).map(project.resolve(_).encode),
+          (setting: Setting of Text) => listed(setting),
+          (setting: Setting of Text) => listed(setting).head.let(project.resolve(_).encode),
+          said(t"session"),
+          said(t"checkLinks"),
+          Kept.open(_, _) )
+
+  // The Jiku store a project was last read from outside an invocation, kept for the next to
+  // ask of that project: a store is read whole when it is opened, which takes seconds where
+  // it holds a thousand documents in a dozen languages, and every question an agent asks
+  // would otherwise open it again. One store is kept, the last asked of, and for only as long
+  // as its files are as they were: by how many they are, their sizes together, and the
+  // latest any was modified, which reading the store's directory says in a fraction of the
+  // time. It is held softly, so that a compile which needs the heap has it.
+  private object Kept:
+    private type Opened = (Optional[Depot], List[Depot.Problem])
+
+    @scala.caps.unsafe.untrackedCaptures
+    private var kept: Optional[(Text, java.lang.ref.SoftReference[Opened])] = Unset
+
+    // What says whether the store in `home` is the one which was read: nothing, where its
+    // directory cannot be read, and a store which cannot be read is not kept.
+    private def stamp(home: Text): Optional[Text] =
+      val tally: scala.Array[Long] = scala.Array(0L, 0L, 0L)
+
+      val counted
+      :   java.util.function.BiPredicate
+            [java.nio.file.Path, java.nio.file.attribute.BasicFileAttributes] =
+
+        (path, attributes) =>
+          tally(0) += 1L
+          tally(1) += attributes.nn.size
+          tally(2) = tally(2).max(attributes.nn.lastModifiedTime.nn.toMillis)
+          false
+
+      try
+        val root: java.nio.file.Path = java.nio.file.Path.of(home.s, ".jiku").nn
+        val found = java.nio.file.Files.find(root, 64, counted).nn
+        try found.count() finally found.close()
+        t"${tally(0).show}:${tally(1).show}:${tally(2).show}"
+      catch case error: Exception => Unset
+
+    def open(home: Text, terms: List[Text]): Opened = synchronized:
+      stamp(home).lay(Depot.open(home, terms)): (stamp: Text) =>
+        val key: Text = t"$home\n${terms.join(t"\n")}\n$stamp"
+
+        val held: Optional[Opened] =
+          kept.let: (held: (Text, java.lang.ref.SoftReference[Opened])) =>
+            if held(0) != key then Unset else held(1).get match
+              case null           => Unset
+              case opened: Opened => opened
+
+        held.or:
+          val opened: Opened = Depot.open(home, terms)
+          kept = if opened(0).present then (key, java.lang.ref.SoftReference(opened)) else Unset
+          opened
+
+  // The configuration of a project, each setting read as `entries` (a list of paths, each
+  // resolved by where it was written), `listed` (a list as it is written) and `path` (one
+  // path, resolved) read it; `session` and `checkLinks` are read last, as they were when
+  // the settings were read here; and the Jiku store it names opened as `depository` opens
+  // one, by the directory it is in and the values it is read at.
+  private def assemble
+    ( project:    Tool.Project,
+      entries:    (Setting of Text) => List[Text],
+      listed:     (Setting of Text) => List[Text],
+      path:       (Setting of Text) => Optional[Text],
+      session:    => Boolean,
+      checkLinks: => Boolean,
+      depository: (Text, List[Text]) => (Optional[Depot], List[Depot.Problem]) )
+  :   Config =
+
+    val root: Text = project.root.encode
 
     val options: List[Text] = listed(ui.ScalacOption)
-    val fixtures: Optional[Text] = Fuel.path(ui.Fixtures, project, pathnames).let(_.encode)
+    val fixtures: Optional[Text] = path(ui.Fixtures)
     val imports: List[Text] = listed(ui.Imports)
-    val output: Optional[Text] = Fuel.path(ui.Output, project, pathnames).let(_.encode)
+    val output: Optional[Text] = path(ui.Output)
 
     // A `sync` line names a target whole — `sync github owner/repo` — which a `Setting`, reading
     // a field's first atom alone, cannot; so it is read from the configuration as `Tool` reads
@@ -409,7 +503,7 @@ object Workspace:
     // The store, opened, with what is wrong with it.
     val opened: (Optional[Depot], List[Problem]) =
       written.let(_.store).lay((Unset, List[Problem]())):
-        (store: Depository) => Depot.open(direct(project.resolve(store.path).encode), store.at)
+        (store: Depository) => depository(direct(project.resolve(store.path).encode), store.at)
 
     val depot: Optional[Depot] = opened(0)
     val unstored: List[Problem] = opened(1)
@@ -493,14 +587,14 @@ object Workspace:
         entries(ui.Classpath),
         sections.map(_(1)),
         options,
-        ui.Session().or(false),
+        session,
         fixtures,
         entries(ui.Source),
         overlays,
         imports,
         output,
         (entries(ui.Glossary) + groups.bind(_.glossaries)).distinct,
-        ui.CheckLinks().or(false),
+        checkLinks,
         sync,
         badSync,
         entries(ui.Schema),

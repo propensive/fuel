@@ -198,6 +198,7 @@ object settings:
     "ambience-core",             // the environment
     "iridescence-core",          // colours
     "stratiform-core",           // TEL: the configuration file
+    "synesthesia-core",          // the MCP server
     "eucalyptus-core")
   . map(component(soundness))
 
@@ -212,6 +213,7 @@ object settings:
   def pyrocosmDeps(pyrocosm: String) = pyrocosmLibraryDeps(pyrocosm) ++ Seq(
     mvn"dev.propensive:pyrocosm-terminal:$pyrocosm",    // `fuel show`
     mvn"dev.propensive:pyrocosm-web:$pyrocosm",         // the dashboard `fuel serve` serves
+    mvn"dev.propensive:pyrocosm-mcp:$pyrocosm",         // the MCP server, as a service of the daemon
     mvn"dev.propensive:pyrocosm-cli:$pyrocosm")         // the standard command line (Tool)
 
   // The reader of a Jiku store, from which the documents are read in each language.
@@ -357,6 +359,14 @@ object fuel extends Project:
         ++ settings.jikuDeps(deps.jiku())
         ++ settings.compilerDeps
         ++ settings.inspectorDeps
+
+    // The MCP server's documentation, `doc/mcp.md`, travels in the jar as `fuel/mcp.md`, which
+    // the server serves as the `fuel://docs` resource.
+    def documentation = Task.Source(mill.api.BuildCtx.workspaceRoot / "doc" / "mcp.md")
+
+    override def resources = Task:
+      os.copy.over(documentation().path, Task.dest / "fuel" / "mcp.md", createFolders = true)
+      super.resources() ++ Seq(PathRef(Task.dest))
 
   // Fuel's own suite, assembled into one jar that fume runs (`make test`, through
   // .pyrocosm/fume/config.tel) or plain `java` does (`make test-plain`, `fuel.runTests`).
