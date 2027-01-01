@@ -49,9 +49,10 @@ final class Latest[request](work: request -> Unit):
     waiting() = request
     if running.replace(false, true) then start()
 
-  // The worker belongs to no invocation, so it is forked unsupervised, as a virtual thread.
+  // The worker belongs to no invocation, so it is forked unsupervised, as a virtual thread:
+  // its thread is the machine's, and nobody's to account for.
   private def start(): Unit =
-    Supervisor.Virtual.fork(() => Unset)(drain())
+    scala.caps.unsafe.unsafeDiscardUses(parasite.Supervisor.Virtual.fork(() => Unset)(drain()))
     ()
 
   // A failure of one request is the work's to report; it does not stop the next.

@@ -5607,8 +5607,9 @@ define  user interface
       import threads.virtualThreads
 
       // Whether a promise is kept within ten seconds.
+      // Awaited on threads which are ended before it returns: not a test's to account for.
       def kept(promise: Promise[Unit]): Boolean =
-        safely(supervise(promise.await(10.0*Second))).present
+        scala.caps.unsafe.unsafeDiscardUses(safely(supervise(promise.await(10.0*Second)))).present
 
       // The requests done, in order, with a promise for each request a test waits on; the
       // first request is held, once begun, until `release` is kept.
@@ -7392,18 +7393,25 @@ entry .Channel
         val release: Promise[Unit] = Promise()
         val released: Promise[Boolean] = Promise()
 
+        // Awaited on threads which are ended before it returns, and held on one which is the
+        // machine's: neither is a test's to account for.
         def kept(promise: Promise[Unit]): Boolean =
-          safely(supervise(promise.await(10.0*Second))).present
+          scala.caps.unsafe.unsafeDiscardUses(safely(supervise(promise.await(10.0*Second)))).present
 
-        Supervisor.Virtual.fork(() => Unset):
-          Checking.exclusive:
-            begun.offer(())
-            released.offer(kept(release))
+        scala.caps.unsafe.unsafeDiscardUses:
+          parasite.Supervisor.Virtual.fork(() => Unset):
+            Checking.exclusive:
+              begun.offer(())
+              released.offer(kept(release))
 
         kept(begun)
         val result: result = body
         release.offer(())
-        (result, safely(supervise(released.await(20.0*Second))).or(false))
+
+        val free: Optional[Boolean] =
+          scala.caps.unsafe.unsafeDiscardUses(safely(supervise(released.await(20.0*Second))))
+
+        (result, free.or(false))
 
       test(m"a page rendered when asked for does not wait for the compiler"):
         publish()
@@ -7431,12 +7439,15 @@ entry .Channel
           val promises: List[Promise[Boolean]] = List(1, 2, 3, 4, 5, 6, 7, 8).map: (_: Int) =>
             val promise: Promise[Boolean] = Promise()
 
-            Supervisor.Virtual.fork(() => Unset):
-              promise.offer(List(1, 2, 3, 4, 5).all { (_: Int) => safely(highlit()) == expected })
+            scala.caps.unsafe.unsafeDiscardUses:
+              parasite.Supervisor.Virtual.fork(() => Unset):
+                promise.offer(List(1, 2, 3, 4, 5).all { (_: Int) => safely(highlit()) == expected })
 
             promise
 
-          promises.map { promise => safely(supervise(promise.await(10.0*Second))).or(false) }
+          promises.map: promise =>
+            scala.caps.unsafe.unsafeDiscardUses(safely(supervise(promise.await(10.0*Second))))
+            . or(false)
 
         (results.all(identity), free)
 

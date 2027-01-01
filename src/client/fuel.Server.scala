@@ -181,18 +181,20 @@ object Server:
     // asks them all. A reader who asks for one meanwhile waits for it here.
     val read: List[Apis] = readings.values.to[List].map(_.apis)
 
-    Supervisor.Virtual.fork(() => Unset):
-      val all: List[Api] = (api :: formats) + read.bind(_.all)
-      all.each(_.navigation)
-      api.search
+    // Its thread is the machine's, then, and nobody's to account for.
+    scala.caps.unsafe.unsafeDiscardUses:
+      parasite.Supervisor.Virtual.fork(() => Unset):
+        val all: List[Api] = (api :: formats) + read.bind(_.all)
+        all.each(_.navigation)
+        api.search
 
-      all.each: (api: Api) =>
-        api.lattice
-        api.byName
-        api.exporters
-        api.unimported
+        all.each: (api: Api) =>
+          api.lattice
+          api.byName
+          api.exporters
+          api.unimported
 
-      all.each(_.search)
+        all.each(_.search)
 
     ()
 

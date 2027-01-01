@@ -170,19 +170,22 @@ object Links:
       val late: (Text, fulminate.Bolt) = (t"`$url` did not answer within 20 seconds.", bolt(9))
 
       // An `Async.Error` the supervision raises itself is taken, as the await's is, as lateness.
-      recover:
-        case error: Async.Error => late
+      // The threads it is supervised on are ended before the fetch returns, so they are not
+      // its caller's to account for.
+      scala.caps.unsafe.unsafeDiscardUses:
+        recover:
+          case error: Async.Error => late
 
-      . protect:
-        supervise:
-          val task = async(relent(answer(url)))
+        . protect:
+          supervise:
+            val task = async(relent(answer(url)))
 
-          recover:
-            case error: Async.Error =>
-              task.cancel()
-              late
+            recover:
+              case error: Async.Error =>
+                task.cancel()
+                late
 
-          . protect(task.await(20.0*Second))
+            . protect(task.await(20.0*Second))
 
   // What is wrong with an HTTP URL, as its answer says, or nothing. Redirects are followed, as
   // far as telekinesis follows them.
